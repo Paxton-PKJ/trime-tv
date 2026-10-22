@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Trime TV 编辑器兼容性探针</title>
+<style>body{font:24px sans-serif;max-width:900px;margin:32px auto}input,textarea{display:block;width:90%;font:inherit;margin:24px 0}pre{white-space:pre-wrap}</style>
+<h1>标准网页编辑器</h1><p>仅输入合成测试文字。此页面不提供手机到电视的输入通道。</p>
+<input id="single" placeholder="单行 / 搜索" enterkeyhint="search"><textarea id="multi" rows="4" placeholder="多行"></textarea><pre id="events"></pre>
+<script>
+for(const editor of document.querySelectorAll('input,textarea')){
+  for(const event of ['input','compositionstart','compositionend']) editor.addEventListener(event,()=>{
+    document.querySelector('#events').textContent+=JSON.stringify({event,field:editor.id,value:editor.value})+'\n';
+  });
+}
+</script></html>

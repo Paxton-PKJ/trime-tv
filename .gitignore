@@ -481,3 +481,16 @@ app/src/main/jni/boost/
 # kotlin
 .kotlin
 
+# TV development: local evidence, credentials and user dictionaries
+__pycache__/
+*.pyc
+.worktrees/
+.env
+.env.*
+*.pem
+*.key
+*.userdb/
+*.userdb.txt
+*.userdb.kct
+tools/tv-lab/local/
+

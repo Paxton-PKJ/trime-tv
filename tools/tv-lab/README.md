@@ -1,0 +1,67 @@
+# TV 实机回归工具
+
+本目录的新探针、脚本和网页 fixture 按仓库 GPL-3.0-or-later 许可提供。
+行为参考 session 603 的实验，不复制旧目录中的 APK、构建工具、签名配置或无独立许可说明的脚本。
+Android SDK、JDK 由开发机另行安装，不随仓库再分发。
+
+需要 Python 3.10+、ADB、与主工程相同的 JDK/SDK。构建独立探针：
+
+```bash
+./gradlew -p tools/tv-lab/probe assembleDebug
+```
+
+所有设备操作必须显式传入 `--serial`；没有默认电视地址。
+证据目录必须是全新的目录，每轮重新读取默认 IME、启用列表、硬键盘设置、前台 Activity、forward/reverse。
+证据包含设备信息、界面、合成输入事件，保存在被 Git 忽略的 `build/tv-lab/` 中。
+不要对真实用户输入运行探针，也不要把这些原始采集目录提交进 Git。
+
+```bash
+python tools/tv-lab/lab.py snapshot \
+  --serial 192.168.5.7:5555 --out build/tv-lab/snapshot-unique
+
+python tools/tv-lab/lab.py observe --initialize \
+  --serial 192.168.5.7:5555 --out build/tv-lab/setup-unique \
+  --apk /absolute/path/to/tv-debug.apk
+
+python tools/tv-lab/lab.py observe \
+  --serial 192.168.5.7:5555 --out build/tv-lab/keyboard-unique \
+  --probe-apk tools/tv-lab/probe/build/outputs/apk/debug/trime-tv-probe-debug.apk
+```
+
+从本轮 `initialized.png` 或 `keyboard-before.png` 读取实际控件位置，再创建本地 actions JSON。
+不提供旧设备坐标作为脚本默认值。下面只说明结构，坐标必须据本轮画面测量：
+
+```json
+{
+  "initialize": [{"type": "wait", "seconds": 2}],
+  "input": [{"type": "capture", "name": "before-typing"}]
+}
+```
+
+动作支持 `tap`（`x`,`y`）、`keyevent`（`code`）、`wait`（`seconds`，最多60秒）、`capture`（`name`）。
+分别记录每次拼音字母和候选点击；没有 `input text` 或直接写 EditText 的入口。
+初始化动作通过 `observe --initialize --actions ...` 执行；输入动作通过以下命令执行：
+
+```bash
+python tools/tv-lab/lab.py smoke --actions /absolute/path/to/fresh-actions.json \
+  --serial 192.168.5.7:5555 --out build/tv-lab/chinese-unique
+```
+
+`smoke` 动态查询目标包的真实 IME ID，验证探针同时观察到 `commitText("你好")` 和最终文字 `你好`。
+`observe` 仅采集，不宣称输入验收通过。两者都会在 `finally` 恢复原默认 IME、目标原启用状态、硬键盘设置和原前台 Activity，
+并对比 forward/reverse 未变；`restore.json` 有差异即返回失败。不会重启电视、停止 ADB 或清理共享映射。
+新装的 TV APK 和探针保留，便于复测；应用私有初始化数据也保留。
+脚本的 `finally` 适用于正常异常退出，强制终止进程或断电时须用本轮 `before.json` 手动恢复，不可使用旧 baseline。
+
+APK 静态验收：
+
+```bash
+python tools/tv-lab/verify_apk.py /absolute/path/to/tv-debug.apk \
+  --aapt2 "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+```
+
+该检查核对独立包名、provider authority、Trime 服务、ARMv7 ELF，以及 APK 词库与锁定子模块内容一致。
+Windows 的 `aapt2` 路径末尾使用 `.exe`。主工程应使用支持符号链接的 Git 检出，详见开发文档。
+
+`web/index.html` 是全新编写的 `input/textarea` 兼容性 fixture，M0 不把它当作手机输入功能。
+如后续以 ADB reverse 打开它，只能证明网页编辑器兼容；真实手机到电视的 LAN 验收须另行完成。

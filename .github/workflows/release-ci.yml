@@ -12,6 +12,7 @@ env:
   CI_NAME: Release CI
 jobs:
   build:
+    if: ${{ github.repository == 'osfans/trime' }}
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout

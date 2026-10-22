@@ -1,0 +1,80 @@
+# Trime TV 开发与构建
+
+本工程从 [osfans/trime](https://github.com/osfans/trime) v3.3.12 派生，基准 commit
+`e09ac7114fa067904ed358e82d499516cb423ff4`。`upstream` 保留官方地址，
+`origin` 为私有开发仓库 [Paxton-PKJ/trime-tv](https://github.com/Paxton-PKJ/trime-tv)。
+保留完整上游历史、[GPL 许可证](../LICENSE)、[作者名单](../AUTHORS)、
+[原 README](../README.upstream.md) 与 `app/licenses/` 第三方声明。
+公开分发 APK 时须提供该 APK 对应源码与许可；当前 Debug APK 仅为 M0 开发基线。
+
+## 固定工具链
+
+| 工具 | 版本 |
+|---|---|
+| JDK | Eclipse Temurin 25（本机构建为 25.0.4.1+1） |
+| Gradle wrapper | 9.5.1 |
+| AGP / Kotlin | 9.3.0 / 2.3.21 |
+| SDK / Build Tools | Android 36 / 36.0.0 |
+| NDK | 28.0.13004108 |
+| CMake | 3.31.6 |
+| 字节码 / minSdk / targetSdk | Java 11 / 21 / 36 |
+| M0 ABI | armeabi-v7a |
+| 测试脚本 | Python 3.10+（本机执行使用 3.12.0） |
+
+`JAVA_HOME` 指向 JDK 根目录，`ANDROID_HOME` 指向 SDK 根目录，并将 JDK/Python 放进 PATH。
+无需系统 Gradle；始终使用仓库 wrapper。
+本机 JDK 位于 `C:/environments/temurin-25-download/jdk-25.0.4.1+1`，
+SDK 位于 `C:/Users/52563/AppData/Local/Android/Sdk`。这些路径不是仓库配置，不提交 `local.properties`。
+
+## 从干净源码构建
+
+以下命令在 Bash / Git Bash 下执行：
+
+```bash
+git clone --recurse-submodules https://github.com/Paxton-PKJ/trime-tv.git
+cd trime-tv
+git submodule update --init --recursive
+sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108' 'cmake;3.31.6'
+python tools/prepare-source.py
+BUILD_ABI=armeabi-v7a ./gradlew :app:assembleDebug --console=plain
+```
+
+Windows 的 SDK 命令行入口是 `sdkmanager.bat`。不要用系统 Gradle 8 或 JDK 11 替代锁定版本。
+`BUILD_ABI` 未设置时上游会构建多个 ABI；M0 明确设置为 ARMv7。
+
+准备步骤不可跳过：
+
+- 上游 `make debug` 会应用已有 `patches/lua.patch`，修正 Lua 在 32 位 Android API 21 下的
+  `fseeko/ftello` 可用性判定。直接运行 Gradle 不会自动应用补丁。
+- `prepare-source.py` 幂等应用该补丁，并检查上游 16 个符号链接，其中 14 个是随 APK 打包的 Rime 资源。
+  Windows 将 Git 符号链接检出成文本时，脚本仅将未修改的路径文本修复为原生链接，设置本仓库 `core.symlinks=true`。
+  需要 Windows 开发者模式或符号链接权限；无法创建时明确失败，不把路径文本打包成词库。
+- Lua 子模块的锁定 commit 不变；构建后它显示为 dirty 是上述受版本控制的补丁所致，不要提交新的子模块指针。
+  `git -C app/src/main/jni/librime-lua-deps diff` 应只显示 `patches/lua.patch` 对应修改。
+
+APK 位于 `app/build/outputs/apk/debug/`。首次从源码编译 Rime、Boost、OpenCC 等原生依赖耗时较长；
+后续构建复用本机编译产物。没有使用官方 APK 或 `app/prebuilt` 替代源码编译。
+
+```bash
+BUILD_ABI=armeabi-v7a ./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain
+./gradlew -p tools/tv-lab/probe assembleDebug --console=plain
+python tools/tv-lab/verify_apk.py /absolute/path/to/tv-debug.apk \
+  --aapt2 "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+```
+
+Windows `aapt2` 使用 `.exe`。校验会检查包名、provider、ARMv7 ELF 与词库实际字节，
+而非仅检查 APK 文件存在。GitHub 的 `TV ARMv7` workflow 执行同样准备、构建与检查；
+上游的 Commit / Pull Request / Release workflow 只在官方仓库运行，避免派生仓库重复构建或误触发官方发布流程。
+
+## 包隔离与实机回归
+
+Release applicationId 为 `io.github.paxtonpkj.trime.tv`，Debug 使用 `.debug` 后缀。
+源码 namespace 保持 `com.osfans.trime`，以保留 JNI 类名和资源引用。
+两个 provider 均使用 `${applicationId}`；IME 查询、广播 action、设置路由和文件分享使用运行时包名。
+Manifest 中保留的 `com.osfans.trime.*` Activity / service / launcher alias 是类名；
+系统组件由“应用包名 + 类名”标识，可以与官方包共存。
+
+实机脚本与回退方式见 [tools/tv-lab](../tools/tv-lab/README.md)，
+本轮构建、APK SHA、源码 SHA 和实际 IME ID 见 [M0 验收记录](testing/2026-10-22-m0.md)。
+测试使用本轮快照，恢复默认与启用状态；保留用户 ADB 屏幕共享，不重启、不 kill-server、不清理全部转发。
+本地 `build/` 证据、设备数据、用户词库和签名密钥不提交；Debug 签名由 Android Gradle 插件在开发机生成。

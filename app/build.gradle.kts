@@ -22,11 +22,11 @@ android {
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.osfans.trime"
+        applicationId = "io.github.paxtonpkj.trime.tv"
         minSdk = 21
         targetSdk = 36
         versionCode = 20260901
-        versionName = "3.3.12"
+        versionName = "3.3.12-tv-m0"
 
         multiDexEnabled = true
         buildConfigField("String", "BUILDER", "\"${project.builder}\"")

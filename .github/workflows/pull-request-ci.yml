@@ -16,6 +16,7 @@ env:
   CI_NAME: Pull Request CI
 jobs:
   build:
+    if: ${{ github.repository == 'osfans/trime' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
