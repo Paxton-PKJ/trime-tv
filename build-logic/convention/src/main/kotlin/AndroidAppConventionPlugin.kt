@@ -48,8 +48,14 @@ class AndroidAppConventionPlugin : AndroidBaseConventionPlugin() {
                 target.afterEvaluate {
                     tasks.findByName(DataChecksumsPlugin.TASK)?.also {
                         tasks.findByName("merge${variantName}Assets")?.dependsOn(it)
-                        tasks.findByName("lintVitalAnalyzeRelease")?.dependsOn(it)
-                        tasks.findByName("generateReleaseLintVitalReportModel")?.dependsOn(it)
+                        val checksums = it
+                        tasks.matching { task ->
+                            task.name.contains(variantName) &&
+                                (task.name.startsWith("lint") ||
+                                    (task.name.startsWith("generate") && task.name.contains("Lint")))
+                        }.configureEach {
+                            dependsOn(checksums)
+                        }
                     }
                 }
             }
