@@ -91,7 +91,8 @@ class Lab:
             except Exception as error:
                 errors.append(str(error))
         # Hide the test keyboard before switching back; leave shared ADB connections alone.
-        attempt("shell", "input", "keyevent", "KEYCODE_BACK")
+        if target:
+            attempt("shell", "input", "keyevent", "KEYCODE_BACK")
         original = before["default_input_method"]
         if original == "null":
             attempt("shell", "settings", "delete", "secure", "default_input_method")
@@ -135,8 +136,15 @@ class Lab:
                 self.adb("install", "-r", str(apk))
             if self.args.probe_apk:
                 self.adb("install", "-r", str(Path(self.args.probe_apk).resolve()))
-            imes = self.adb("shell", "ime", "list", "-a", "-s").splitlines()
-            matches = [ime.strip() for ime in imes if ime.split("/")[0] == self.args.package]
+            # Package installation can finish before IMMS handles PACKAGE_ADDED.
+            # Wait for the service to be registered instead of guessing its ID.
+            matches = []
+            for _ in range(20):
+                imes = self.adb("shell", "ime", "list", "-a", "-s").splitlines()
+                matches = [ime.strip() for ime in imes if ime.split("/")[0] == self.args.package]
+                if matches:
+                    break
+                time.sleep(0.5)
             if len(matches) != 1 or matches[0].split("/")[1] not in (SERVICE, ".ime.core.TrimeInputMethodService"):
                 raise RuntimeError(f"Expected exactly one Trime service in {self.args.package}; found {matches}")
             target = matches[0]

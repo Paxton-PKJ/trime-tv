@@ -15,7 +15,7 @@ style:
   background_dim_amount: 0.5
   candidate_border: 0
   candidate_border_round: 0
-  candidate_font: han.ttf #候選字型
+  candidate_font: [han.ttf] #候選字型
   candidate_padding: 5 #候選項內邊距
   candidate_spacing: 0.5 #候選間距
   candidate_text_size: 22 #候選字號
