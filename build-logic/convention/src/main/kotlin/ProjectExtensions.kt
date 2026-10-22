@@ -15,6 +15,7 @@ fun Project.runCmd(
     default: String = "",
 ): String {
     val output = providers.exec {
+        isIgnoreExitValue = true
         commandLine = cmd.split(" ")
     }
     return if (output.result.get().exitValue == 0) {

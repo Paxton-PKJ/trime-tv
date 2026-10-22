@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-26.04
     env:
       BUILD_ABI: armeabi-v7a
+      CI_NAME: TV ARMv7 CI
     steps:
       - uses: actions/checkout@v7
         with:

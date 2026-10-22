@@ -101,7 +101,7 @@ class Lab:
         required = {"luna_pinyin.table.bin", "luna_pinyin.prism.bin", "luna_pinyin_simp.prism.bin"}
         started = time.monotonic()
         for attempt in range(120):
-            files = set(self.adb("exec-out", "run-as", self.args.package, "ls", directory).splitlines())
+            files = set(self.adb("exec-out", "run-as", self.args.package, "ls", "-1", directory).splitlines())
             if required <= files:
                 time.sleep(3)
                 self.save("deployment.json", {"indexes": sorted(required), "wait_ms": round((time.monotonic() - started) * 1000)})
