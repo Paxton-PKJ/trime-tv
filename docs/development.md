@@ -54,6 +54,8 @@ Windows 的 SDK 命令行入口是 `sdkmanager.bat`。不要用系统 Gradle 8 �
 
 APK 位于 `app/build/outputs/apk/debug/`。首次从源码编译 Rime、Boost、OpenCC 等原生依赖耗时较长；
 后续构建复用本机编译产物。没有使用官方 APK 或 `app/prebuilt` 替代源码编译。
+可选 Git 元数据读取已允许缺失身份时回退为 `N/A`，CI 显式设置 `CI_NAME`；无需为了构建修改用户全局 Git 身份。
+Debug 签名与构建时间由各构建环境生成，固定来源与工具链不意味着跨机器 APK 字节相同。
 
 ```bash
 BUILD_ABI=armeabi-v7a ./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain
@@ -78,3 +80,5 @@ Manifest 中保留的 `com.osfans.trime.*` Activity / service / launcher alias �
 本轮构建、APK SHA、源码 SHA 和实际 IME ID 见 [M0 验收记录](testing/2026-10-22-m0.md)。
 测试使用本轮快照，恢复默认与启用状态；保留用户 ADB 屏幕共享，不重启、不 kill-server、不清理全部转发。
 本地 `build/` 证据、设备数据、用户词库和签名密钥不提交；Debug 签名由 Android Gradle 插件在开发机生成。
+首次初始化必须选择应用专属存储、完成引导并等待两套内置拼音索引生成；键盘显示后还要等待 Rime 就绪。
+分钟级 Debug 部署耗时、就绪前输入直通等发现已记入 M4 的初始化改造要求。

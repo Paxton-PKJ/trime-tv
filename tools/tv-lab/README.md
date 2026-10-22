@@ -34,7 +34,7 @@ python tools/tv-lab/lab.py observe \
 ```json
 {
   "initialize": [{"type": "wait", "seconds": 2}],
-  "input": [{"type": "capture", "name": "before-typing"}]
+  "input": [{"type": "wait", "seconds": 15}, {"type": "capture", "name": "before-typing"}]
 }
 ```
 
@@ -50,7 +50,10 @@ python tools/tv-lab/lab.py observe --initialize --wait-for-deployment \
 ```
 
 它保持应用前台，最多等待10分钟，直到两套内置朙月拼音的词库/拼写索引生成；不会在短观察窗口结束时中断首次部署。
-M4 再实现产品中的自动初始化与进度显示。输入动作通过以下命令执行：
+M4 再实现产品中的自动初始化与进度显示。
+
+窗口出现也可能早于 Rime 就绪；本轮在字母点击前等待15秒，并由截图确认空格键显示“朙月拼音”。
+当前脚本的 IMMS 可见性检查不能替代引擎就绪检查，最终中文提交断言仍是放行条件。输入动作执行如下：
 
 ```bash
 python tools/tv-lab/lab.py smoke --actions /absolute/path/to/fresh-actions.json \

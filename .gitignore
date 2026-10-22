@@ -494,3 +494,7 @@ __pycache__/
 *.userdb.kct
 tools/tv-lab/local/
 
+# Keep project acceptance reports despite CMake's generic Testing rule.
+!/docs/testing/
+!/docs/testing/*.md
+
