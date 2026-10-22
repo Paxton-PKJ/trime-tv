@@ -83,6 +83,34 @@ class Lab:
             else:
                 raise ValueError(f"Unknown action: {kind}")
 
+    def wait_for_keyboard(self, target):
+        started = time.monotonic()
+        while time.monotonic() - started < 45:
+            state = self.adb("shell", "dumpsys", "input_method")
+            if f"mCurId={target}" in state and re.search(r"\bmInputShown=true\b", state):
+                self.save("keyboard-ready.json", {"ime": target, "wait_ms": round((time.monotonic() - started) * 1000)})
+                return
+            time.sleep(0.5)
+        self.capture("keyboard-unavailable")
+        raise AssertionError("Selected TV IME did not show its keyboard within 45 seconds")
+
+    def wait_for_deployment(self):
+        # First-time Debug deployment on ARMv7 can outlive a short UI observation.
+        # Keep the app in front until both built-in pinyin indexes are present.
+        directory = f"/sdcard/Android/data/{self.args.package}/files/rime/build"
+        required = {"luna_pinyin.table.bin", "luna_pinyin.prism.bin", "luna_pinyin_simp.prism.bin"}
+        started = time.monotonic()
+        for attempt in range(120):
+            files = set(self.adb("exec-out", "run-as", self.args.package, "ls", directory).splitlines())
+            if required <= files:
+                time.sleep(3)
+                self.save("deployment.json", {"indexes": sorted(required), "wait_ms": round((time.monotonic() - started) * 1000)})
+                return
+            if attempt % 12 == 0:
+                self.capture(f"deployment-{attempt // 12}")
+            time.sleep(5)
+        raise AssertionError("Built-in pinyin deployment did not finish within 10 minutes")
+
     def restore(self, before, target):
         errors = []
         def attempt(*args):
@@ -149,26 +177,38 @@ class Lab:
                 raise RuntimeError(f"Expected exactly one Trime service in {self.args.package}; found {matches}")
             target = matches[0]
             self.save("target.json", {"package": self.args.package, "ime": target})
+            if self.args.initialize:
+                # Upstream suppresses repeat setup in the same process, even if
+                # a previous observation backed out of its unfinished wizard.
+                self.adb("shell", "am", "force-stop", self.args.package)
             self.adb("shell", "ime", "enable", target)
             self.adb("shell", "ime", "set", target)
             self.adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
             actions = json.loads(Path(self.args.actions).read_text(encoding="utf-8")) if self.args.actions else {}
             self.save("actions.json", actions)
             if self.args.initialize:
-                self.adb("shell", "am", "start", "-n", f"{self.args.package}/com.osfans.trime.ui.main.MainActivity")
+                self.adb("shell", "am", "start", "-a", "android.intent.action.MAIN", "-n", f"{self.args.package}/com.osfans.trime.ui.main.MainActivity")
                 time.sleep(4)
                 self.steps(actions.get("initialize", []))
+                if self.args.wait_for_deployment:
+                    self.wait_for_deployment()
                 self.capture("initialized")
             else:
                 self.adb("shell", "am", "force-stop", PROBE)
                 self.adb("shell", "am", "start", "-n", f"{PROBE}/.MainActivity")
                 time.sleep(4)
+                if self.args.require_keyboard or self.args.command == "smoke":
+                    self.wait_for_keyboard(target)
                 self.capture("keyboard-before")
                 self.steps(actions.get("input", []))
                 time.sleep(1)
                 self.capture("keyboard-after")
                 events = self.adb("exec-out", "run-as", PROBE, "cat", "files/events.jsonl")
                 (self.out / "probe-events.jsonl").write_text(events + "\n", encoding="utf-8")
+                if self.args.require_keyboard:
+                    state = (self.out / "keyboard-after-ime.txt").read_text(encoding="utf-8")
+                    if not re.search(r"\bmInputShown=true\b", state):
+                        raise AssertionError("System reports mInputShown=false for selected TV IME")
                 if self.args.command == "smoke":
                     records = [json.loads(line) for line in events.splitlines() if line.strip()]
                     commits = [item for item in records if item["event"] == "commitText" and item["field"] == "A"]
@@ -193,11 +233,15 @@ def main():
     parser.add_argument("--probe-apk")
     parser.add_argument("--initialize", action="store_true", help="Observe app setup instead of starting the probe")
     parser.add_argument("--actions", help="JSON actions measured from this build's screen; no bundled touch coordinates")
+    parser.add_argument("--require-keyboard", action="store_true", help="Fail if IMMS reports the keyboard is hidden after actions")
+    parser.add_argument("--wait-for-deployment", action="store_true", help="Keep initialization open until both bundled pinyin indexes exist")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9_.]+", args.package):
         parser.error("Invalid package")
     if args.command == "smoke" and (not args.actions or args.initialize):
         parser.error("smoke requires --actions and cannot use --initialize")
+    if args.wait_for_deployment and not args.initialize:
+        parser.error("--wait-for-deployment requires --initialize")
     Lab(args).run()
 
 

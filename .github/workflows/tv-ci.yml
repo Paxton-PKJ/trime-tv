@@ -3,7 +3,9 @@ name: TV ARMv7
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', 'README*.md', 'tools/tv-lab/README.md']
   pull_request:
+    paths-ignore: ['docs/**', 'README*.md', 'tools/tv-lab/README.md']
   workflow_dispatch:
 permissions:
   contents: read

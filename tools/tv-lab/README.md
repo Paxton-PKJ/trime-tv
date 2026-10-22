@@ -24,7 +24,7 @@ python tools/tv-lab/lab.py observe --initialize \
   --apk /absolute/path/to/tv-debug.apk
 
 python tools/tv-lab/lab.py observe \
-  --serial 192.168.5.7:5555 --out build/tv-lab/keyboard-unique \
+  --require-keyboard --serial 192.168.5.7:5555 --out build/tv-lab/keyboard-unique \
   --probe-apk tools/tv-lab/probe/build/outputs/apk/debug/trime-tv-probe-debug.apk
 ```
 
@@ -40,7 +40,17 @@ python tools/tv-lab/lab.py observe \
 
 动作支持 `tap`（`x`,`y`）、`keyevent`（`code`）、`wait`（`seconds`，最多60秒）、`capture`（`name`）。
 分别记录每次拼音字母和候选点击；没有 `input text` 或直接写 EditText 的入口。
-初始化动作通过 `observe --initialize --actions ...` 执行；输入动作通过以下命令执行：
+初始化动作通过 `observe --initialize --actions ...` 执行。
+此模式会重启被测 TV 应用进程，再以 MAIN Intent 打开入口，避免上游在同一进程中抑制未完成的引导。
+按当前画面选择“使用应用专属存储空间”，完成全部引导页后，执行一次：
+
+```bash
+python tools/tv-lab/lab.py observe --initialize --wait-for-deployment \
+  --serial 192.168.5.7:5555 --out build/tv-lab/deploy-unique
+```
+
+它保持应用前台，最多等待10分钟，直到两套内置朙月拼音的词库/拼写索引生成；不会在短观察窗口结束时中断首次部署。
+M4 再实现产品中的自动初始化与进度显示。输入动作通过以下命令执行：
 
 ```bash
 python tools/tv-lab/lab.py smoke --actions /absolute/path/to/fresh-actions.json \
@@ -48,6 +58,8 @@ python tools/tv-lab/lab.py smoke --actions /absolute/path/to/fresh-actions.json 
 ```
 
 `smoke` 动态查询目标包的真实 IME ID，验证探针同时观察到 `commitText("你好")` 和最终文字 `你好`。
+新安装后会等待系统注册 IME；`smoke` 和 `observe --require-keyboard` 在点击输入按键前等待 IMMS 确认真正显示目标键盘（最多45秒），
+防止把启动延迟期间的盲点按落到宿主界面。等待时间写入 `keyboard-ready.json`，首次部署应先单独完成。
 `observe` 仅采集，不宣称输入验收通过。两者都会在 `finally` 恢复原默认 IME、目标原启用状态、硬键盘设置和原前台 Activity，
 并对比 forward/reverse 未变；`restore.json` 有差异即返回失败。不会重启电视、停止 ADB 或清理共享映射。
 新装的 TV APK 和探针保留，便于复测；应用私有初始化数据也保留。
