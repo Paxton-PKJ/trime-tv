@@ -29,6 +29,7 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -49,6 +50,8 @@ import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.ime.composition.CandidatesView
 import com.osfans.trime.ime.keyboard.InputFeedbackManager
+import com.osfans.trime.ime.tv.RemoteInputCoordinator
+import com.osfans.trime.ime.tv.session.EditorPolicy
 import com.osfans.trime.receiver.RimeIntentReceiver
 import com.osfans.trime.util.any
 import com.osfans.trime.util.findSectionFrom
@@ -77,6 +80,37 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     private lateinit var contentView: FrameLayout
     private lateinit var lastKnownConfig: Configuration
     private var inputView: InputView? = null
+    private var editorRevision = 0L
+    private val phoneInput by lazy {
+        RemoteInputCoordinator(this, {
+            when {
+                !isInputViewShown || currentInputConnection == null -> "当前没有可用输入框"
+                !EditorPolicy.allowsRemote(currentInputEditorInfo) -> "此输入框仅支持本地输入"
+                !rime.run { isReady } -> "词库正在准备，请稍后重试"
+                rime.run { statusCached.isComposing } || composingText.isNotEmpty() -> "请先提交当前候选或取消拼音，再打开手机输入"
+                else -> null
+            }
+        }, { inputView?.refreshPhoneInput() })
+    }
+    val phoneInputState get() = phoneInput.state
+    private val phoneConsumedKeys = mutableSetOf<Int>()
+
+    fun togglePhoneInput() {
+        editorRevision++
+        if (phoneInput.active) { phoneInput.stop(); return }
+        if (!rime.run { isReady }) {
+            Toast.makeText(this, "词库正在准备，请稍后重试", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val revision = editorRevision
+        val barrier = postRimeJob { /* Drain earlier keyboard work before inspecting composition. */ }
+        lifecycleScope.launch {
+            barrier.join()
+            if (revision == editorRevision) phoneInput.open()?.let {
+                Toast.makeText(this@TrimeInputMethodService, it, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     private var candidatesView: CandidatesView? = null
     private val navBarManager = NavigationBarManager()
     private val inputDeviceManager = InputDeviceManager { useVirtualKeyboard, useCandidatesView ->
@@ -272,6 +306,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun replaceInputView(theme: Theme): InputView {
+        editorRevision++
+        phoneInput.stop()
         val newInputView = InputView(this, rime, theme)
         setInputView(newInputView)
         inputDeviceManager.setInputView(newInputView)
@@ -280,6 +316,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun replaceCandidateView(theme: Theme): CandidatesView {
+        editorRevision++
+        phoneInput.stop()
         val newCandidatesView = CandidatesView(this, rime, theme)
         contentView.removeView(candidatesView)
         contentView.addView(newCandidatesView)
@@ -301,6 +339,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onDestroy() {
+        phoneInput.stop()
         InputFeedbackManager.destroy()
         inputView = null
         recreateInputViewPrefs.forEach {
@@ -340,6 +379,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
      * https://github.com/fcitx5-android/fcitx5-android/blob/fe3a618c8fd18842305d2f8ec2880fcc67ec1679/app/src/main/java/org/fcitx/fcitx5/android/input/FcitxInputMethodService.kt#L523-#L547
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
+        editorRevision++
+        phoneInput.stop()
         postRimeJob { clearComposition() }
         val keyboardUiModeMask = ActivityInfo.CONFIG_KEYBOARD or
             ActivityInfo.CONFIG_KEYBOARD_HIDDEN or
@@ -513,6 +554,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         attribute: EditorInfo,
         restarting: Boolean,
     ) {
+        editorRevision++
+        phoneInput.stop()
         composingText = ""
         Timber.d("onStartInput: restarting=$restarting")
         val isNullType = attribute.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
@@ -543,6 +586,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         attribute: EditorInfo,
         restarting: Boolean,
     ) {
+        editorRevision++
+        phoneInput.stop()
         Timber.d("onStartInputView: restarting=$restarting")
         InputFeedbackManager.startInput()
         postRimeJob {
@@ -566,6 +611,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        editorRevision++
+        phoneInput.stop()
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
         decorLocationUpdated = false
         inputView?.dismissCandidateActionMenu()
@@ -732,6 +779,11 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
+        if (phoneInput.active) {
+            phoneConsumedKeys.add(keyCode)
+            if (keyCode == KeyEvent.KEYCODE_BACK) phoneInput.stop()
+            return true
+        }
         if (inputDeviceManager.evaluateOnKeyDown(event, this)) {
             decorLocationUpdated = false
             forceShowSelf()
@@ -742,7 +794,28 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     override fun onKeyUp(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean = forwardKeyEvent(event) || super.onKeyUp(keyCode, event)
+    ): Boolean {
+        if (phoneConsumedKeys.remove(keyCode)) return true
+        return forwardKeyEvent(event) || super.onKeyUp(keyCode, event)
+    }
+
+    override fun onFinishInput() {
+        editorRevision++
+        phoneInput.stop()
+        super.onFinishInput()
+    }
+
+    override fun onWindowHidden() {
+        editorRevision++
+        phoneInput.stop()
+        super.onWindowHidden()
+    }
+
+    override fun onUnbindInput() {
+        editorRevision++
+        phoneInput.stop()
+        super.onUnbindInput()
+    }
 
     // Added in API level 14, deprecated in 29
     // it's needed because editors still use it even on API 36

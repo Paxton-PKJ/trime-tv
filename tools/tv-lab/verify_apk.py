@@ -28,7 +28,11 @@ def main():
             raise AssertionError(f"Missing isolated manifest entry: {expected}")
     if '"com.osfans.trime.provider"' in manifest or '"com.osfans.trime.fileprovider"' in manifest:
         raise AssertionError("Official provider authority leaked into TV APK")
+    for permission in ("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"):
+        if permission not in manifest:
+            raise AssertionError(f"Missing LAN permission: {permission}")
     checked_assets = []
+    web_assets = []
     with zipfile.ZipFile(args.apk) as archive:
         libraries = [name for name in archive.namelist() if name.startswith("lib/") and name.endswith(".so")]
         if not libraries or any(not name.startswith("lib/armeabi-v7a/") for name in libraries):
@@ -52,12 +56,17 @@ def main():
             if archive.read(asset) != source.read_bytes():
                 raise AssertionError(f"APK contains wrong asset bytes (check Git symlinks): {asset}")
             checked_assets.append(asset)
+        for filename in ("index.html", "app.js", "style.css"):
+            asset = f"assets/tv-web/{filename}"
+            if archive.read(asset) != (root / "app/src/main/assets/tv-web" / filename).read_bytes():
+                raise AssertionError(f"APK contains wrong web asset: {asset}")
+            web_assets.append(asset)
         if "assets/shared/luna_pinyin.dict.yaml" not in checked_assets or "assets/shared/essay.txt" not in checked_assets:
             raise AssertionError("Expected pinned Rime dictionary links are absent from source index")
     print(json.dumps({
         "apk": str(args.apk.resolve()), "package": package,
         "sha256": hashlib.sha256(args.apk.read_bytes()).hexdigest(),
-        "libraries": libraries, "verified_source_assets": checked_assets,
+        "libraries": libraries, "verified_source_assets": checked_assets, "verified_web_assets": web_assets,
     }, indent=2))
 
 

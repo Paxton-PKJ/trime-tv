@@ -80,3 +80,27 @@ Windows 的 `aapt2` 路径末尾使用 `.exe`。主工程应使用支持符号�
 
 `web/index.html` 是全新编写的 `input/textarea` 兼容性 fixture，M0 不把它当作手机输入功能。
 如后续以 ADB reverse 打开它，只能证明网页编辑器兼容；真实手机到电视的 LAN 验收须另行完成。
+
+## M1 局域网会话回归
+
+`remote_lab.py` 使用本轮 UI 树定位“手机输入”，从电视显示的真实接口地址直接发送 HTTP。
+目标 Android 10 的原生 `uiautomator dump` 不包含 IME 窗口，因此使用探针内的 shell-only
+`WindowDump` 经 `app_process` 读取交互窗口；不启动产品 Activity，不添加产品测试接口，结束移除临时 helper。
+它不会创建 forward/reverse；ADB 仅控制焦点/选区和采集探针事件，不注入正文。
+探针新增 P 密码框，以及 `focus/select/restart/hide` 测试控制；没有设置正文的控制接口。
+
+```bash
+python tools/tv-lab/remote_lab.py --serial 192.168.5.7:5555 \
+  --out build/tv-lab/m1-unique \
+  --apk /absolute/path/to/tv-debug.apk \
+  --probe-apk tools/tv-lab/probe/build/outputs/apk/debug/trime-tv-probe-debug.apk
+```
+
+覆盖中文提交、丢 ACK 后相同序号重试、跳号、选区替换/删除、emoji code point 退格、
+搜索动作、A→B、旧 token、新输入连接、密码入口和隐藏窗口。每轮 `before.json/after.json/restore.json`
+验证恢复；`probe-events.jsonl` 为合成测试输入，`result.json` 明确标记来源 `desktop_direct_LAN`。
+临时 UI XML 读入内存后删除，API 凭据不写入结果文件或命令日志。
+
+真实手机放行单独操作：在同一局域网手机浏览器打开电视“手机输入”显示的完整地址，
+发送“你好”，记录手机系统/浏览器、电视最终文字及探针 commitText。电脑测试通过不能代替此项。
+手机页面刷新或电视切换输入框后，需要结束并重新打开手机模式取得新地址；M2 再提供二维码。

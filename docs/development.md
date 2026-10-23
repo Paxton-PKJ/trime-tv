@@ -5,7 +5,7 @@
 `origin` 为私有开发仓库 [Paxton-PKJ/trime-tv](https://github.com/Paxton-PKJ/trime-tv)。
 保留完整上游历史、[GPL 许可证](../LICENSE)、[作者名单](../AUTHORS)、
 [原 README](../README.upstream.md) 与 `app/licenses/` 第三方声明。
-公开分发 APK 时须提供该 APK 对应源码与许可；当前 Debug APK 仅为 M0 开发基线。
+公开分发 APK 时须提供该 APK 对应源码与许可；当前 Debug APK 为开发验收版本。
 
 ## 固定工具链
 
@@ -82,3 +82,22 @@ Manifest 中保留的 `com.osfans.trime.*` Activity / service / launcher alias �
 本地 `build/` 证据、设备数据、用户词库和签名密钥不提交；Debug 签名由 Android Gradle 插件在开发机生成。
 首次初始化必须选择应用专属存储、完成引导并等待两套内置拼音索引生成；键盘显示后还要等待 Rime 就绪。
 分钟级 Debug 部署耗时、就绪前输入直通等发现已记入 M4 的初始化改造要求。
+
+## M1 手机输入通路
+
+输入视图顶部“手机输入”打开当前编辑器的临时 LAN 服务并显示手动配对地址。
+配对令牌放 URL fragment，2 分钟一次性兑换；页面内存中的独立客户端令牌闲置 10 分钟失效，
+状态轮询不续期。切换/重启输入连接、隐藏、销毁、视图/配置或网络变化都终止模式，需要显式重新打开。
+密码框不显示入口；Rime 未就绪或仍在组合时提示完成本地操作。模式内暂时收起本地键盘，返回可结束。
+
+代码位于 `ime/tv/session/` 与 `ime/tv/remote/`。HTTP 使用标准库 `ServerSocket`，没有新增依赖。
+曾审查 NanoHTTPD 2.3.1，其默认无限线程和宽松 framing 无法直接满足限制；为避免两层解析差异，
+采用单层严格解析：4 workers、16 排队连接、5 秒总期限、8 KiB 请求头、64 KiB 正文，连接只处理一次请求。
+只绑定实际 eth/wlan 的私有 IPv4，限制来源子网、精确 Host/Origin，不开放 CORS。
+所有编辑操作经主线程桥重新认证 epoch，实时读取当前 InputConnection，不捕获旧连接。
+
+协议沿用计划的 `/api/pair`、`/api/state`、`/api/command`；写操作必须带合法同源 Origin 与 Bearer。
+命令支持 insert/backspace/editor_action，单次正文最多4096个 code point。
+缓存最近256个序号结果，丢失响应时仅重试相同序号；不确定 IPC 结果也消耗序号，禁止重新执行。
+静态最小页面支持配对和单次串行发送，完整二维码/手机交互与跨浏览器体验留在 M2。
+设备测试命令与独立手机放行步骤见 [TV 工具](../tools/tv-lab/README.md#m1-局域网会话回归)。

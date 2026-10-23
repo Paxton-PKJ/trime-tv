@@ -3,6 +3,7 @@
 package io.github.paxtonpkj.trime.tv.probe;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Editable;
@@ -22,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 /** Observes real InputConnection calls. No endpoint can inject or replace editor text. */
 public final class MainActivity extends Activity {
     private TextView status;
+    private ProbeEditor first, second, password;
 
     private void record(String event, String field, String value) {
         try {
@@ -50,9 +52,14 @@ public final class MainActivity extends Activity {
         title.setText("Trime TV / standard EditText / synthetic test data only");
         title.setTextSize(22);
         root.addView(title);
-        ProbeEditor first = new ProbeEditor("A", false);
+        first = new ProbeEditor("A", false);
         root.addView(first, new LinearLayout.LayoutParams(-1, 90));
-        root.addView(new ProbeEditor("B", true), new LinearLayout.LayoutParams(-1, 120));
+        second = new ProbeEditor("B", true);
+        root.addView(second, new LinearLayout.LayoutParams(-1, 120));
+        password = new ProbeEditor("P", false);
+        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setHint("P: password / local only");
+        root.addView(password, new LinearLayout.LayoutParams(-1, 90));
         status = new TextView(this);
         status.setTextSize(20);
         root.addView(status);
@@ -62,6 +69,30 @@ public final class MainActivity extends Activity {
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
                 .showSoftInput(first, InputMethodManager.SHOW_IMPLICIT);
         }, 500);
+    }
+
+    @Override public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // Test controls change focus/selection only. Text must arrive through the real IME.
+        String field = intent.getStringExtra("field");
+        ProbeEditor target = "B".equals(field) ? second : "P".equals(field) ? password : first;
+        String op = intent.getStringExtra("op");
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if ("focus".equals(op)) {
+            target.requestFocus();
+            imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT);
+        } else if ("select".equals(op)) {
+            int start = intent.getIntExtra("start", -1), end = intent.getIntExtra("end", -1);
+            if (start >= 0 && end >= start && end <= target.length()) {
+                target.setSelection(start, end);
+                record("selection", target.field, start + ":" + end);
+            }
+        } else if ("restart".equals(op)) {
+            imm.restartInput(target);
+            record("restart", target.field, "requested");
+        } else if ("hide".equals(op)) {
+            imm.hideSoftInputFromWindow(target.getWindowToken(), 0);
+        }
     }
 
     private final class ProbeEditor extends EditText {
@@ -100,6 +131,14 @@ public final class MainActivity extends Activity {
                 @Override public boolean performEditorAction(int action) {
                     record("editorAction", field, String.valueOf(action));
                     return super.performEditorAction(action);
+                }
+                @Override public boolean deleteSurroundingTextInCodePoints(int before, int after) {
+                    record("deleteCodePoints", field, before + ":" + after);
+                    return super.deleteSurroundingTextInCodePoints(before, after);
+                }
+                @Override public boolean deleteSurroundingText(int before, int after) {
+                    record("deleteUnits", field, before + ":" + after);
+                    return super.deleteSurroundingText(before, after);
                 }
             };
         }

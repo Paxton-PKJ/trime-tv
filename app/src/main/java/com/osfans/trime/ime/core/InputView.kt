@@ -33,6 +33,8 @@ import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
 import com.osfans.trime.ime.keyboard.KeyboardWindow
 import com.osfans.trime.ime.popup.PopupDelegate
 import com.osfans.trime.ime.symbol.LiquidWindow
+import com.osfans.trime.ime.tv.ui.PhoneInputPanel
+import com.osfans.trime.ime.tv.session.EditorPolicy
 import com.osfans.trime.ime.window.BoardWindowManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -139,6 +141,16 @@ class InputView(
 
     val keyboardView: View
 
+    private val phonePanel = PhoneInputPanel(context) { service.togglePhoneInput() }
+
+    fun refreshPhoneInput() {
+        val state = service.phoneInputState
+        phonePanel.render(state, EditorPolicy.allowsRemote(service.currentInputEditorInfo))
+        val visibility = if (state == null) View.VISIBLE else View.INVISIBLE
+        inputBar.view.visibility = visibility
+        windowManager.view.visibility = visibility
+    }
+
     init {
         // MUST call before any operation
         inputDepMgr.start()
@@ -160,9 +172,16 @@ class InputView(
                     },
                 )
                 add(
+                    phonePanel,
+                    lParams(matchParent, wrapContent) {
+                        topOfParent()
+                        centerHorizontally()
+                    },
+                )
+                add(
                     inputBar.view,
                     lParams(matchParent, dp(inputBar.themedHeight)) {
-                        topOfParent()
+                        below(phonePanel)
                         centerHorizontally()
                     },
                 )
@@ -281,6 +300,7 @@ class InputView(
         info: EditorInfo,
         restarting: Boolean = false,
     ) {
+        refreshPhoneInput()
         updateEnterKeyLabel(info)
         broadcaster.onStartInput(info)
         if (!restarting) {
