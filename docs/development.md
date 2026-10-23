@@ -83,9 +83,9 @@ Manifest 中保留的 `com.osfans.trime.*` Activity / service / launcher alias �
 首次初始化必须选择应用专属存储、完成引导并等待两套内置拼音索引生成；键盘显示后还要等待 Rime 就绪。
 分钟级 Debug 部署耗时、就绪前输入直通等发现已记入 M4 的初始化改造要求。
 
-## M1 手机输入通路
+## 手机输入通路（M1 / M2）
 
-输入视图顶部“手机输入”打开当前编辑器的临时 LAN 服务并显示手动配对地址。
+输入视图顶部“手机输入”打开当前编辑器的临时 LAN 服务，显示二维码与手动配对地址。
 配对令牌放 URL fragment，2 分钟一次性兑换；页面内存中的独立客户端令牌闲置 10 分钟失效，
 状态轮询不续期。切换/重启输入连接、隐藏、销毁、视图/配置或网络变化都终止模式，需要显式重新打开。
 密码框不显示入口；Rime 未就绪或仍在组合时提示完成本地操作。模式内暂时收起本地键盘，返回可结束。
@@ -99,5 +99,26 @@ Manifest 中保留的 `com.osfans.trime.*` Activity / service / launcher alias �
 协议沿用计划的 `/api/pair`、`/api/state`、`/api/command`；写操作必须带合法同源 Origin 与 Bearer。
 命令支持 insert/backspace/editor_action，单次正文最多4096个 code point。
 缓存最近256个序号结果，丢失响应时仅重试相同序号；不确定 IPC 结果也消耗序号，禁止重新执行。
-静态最小页面支持配对和单次串行发送，完整二维码/手机交互与跨浏览器体验留在 M2。
+M2 页面支持草稿、原生长按粘贴、串行发送、电视退格和对应的搜索/完成/下一项动作。
+组合期间禁用发送；等待响应时可继续编辑，成功后只清理未被改写的发送快照。
+最多重试同一 seq 一次，之后查询 `lastSeq + lastStatus`；保留序号不代表提交成功，
+只有同 epoch/seq 且 `lastStatus=COMMITTED` 才能据此确认。未知结果保留草稿并停用旧连接。
+同一标签页再次扫码会显式建立新连接，保留草稿，不自动发送；旧请求的迟到响应不能修改新状态。
+电视二维码使用固定 ZXing core 3.5.3（Apache-2.0），连接成功后隐藏一次性码。
 设备测试命令与独立手机放行步骤见 [TV 工具](../tools/tv-lab/README.md#m1-局域网会话回归)。
+
+## M2 网页测试
+
+固定 Node 22.22.0 与 Playwright 1.58.2；所有依赖只用于测试，APK 内的网页没有打包步骤和外部资源。
+
+```bash
+cd tests/tv-web
+npm ci
+npx playwright install chromium webkit
+npm test
+npm run test:browser
+```
+
+覆盖队列、组合输入、发送中继续编辑、丢响应、重新扫码、断线、HTTP 状态和窄屏。
+Playwright Chromium/WebKit 是桌面浏览器引擎测试，不能写成真实 Android Chrome/iOS Safari 验收。
+本机 Node 26.4.0 的浏览器 ZIP 解压曾挂起，使用锁定 Node 22.22.0 安装及运行恢复正常。

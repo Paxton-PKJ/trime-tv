@@ -6,6 +6,37 @@ import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.*
 
 class RemoteInputProtocolTest : StringSpec({
+    "state exposes actual outcome rather than equating a reserved sequence with success" {
+        val f = ProtocolFixture()
+        val token = f.pair()
+        fun state() = Json.parseToJsonElement(f.protocol.handle(RemoteRequest(
+            "GET", "/api/state", mapOf("authorization" to "Bearer $token"), "",
+        )).body).jsonObject
+        state()["lastStatus"] shouldBe JsonNull
+        f.call(token).code shouldBe 200
+        state()["lastStatus"]?.jsonPrimitive?.content shouldBe "COMMITTED"
+        f.accepted = false
+        f.call(token, seq = 2).code shouldBe 409
+        state()["lastSeq"]?.jsonPrimitive?.long shouldBe 2L
+        state()["lastStatus"]?.jsonPrimitive?.content shouldBe "UNCERTAIN"
+        f.call(token, seq = 2).body.contains("UNCERTAIN") shouldBe true
+        f.calls shouldBe 2
+    }
+    "expired QR cannot pair and page modules have executable MIME types" {
+        val f = ProtocolFixture()
+        f.time = 120000
+        f.protocol.handle(RemoteRequest("POST", "/api/pair", mapOf("authorization" to "Bearer ${f.pairToken}"), "{}")).code shouldBe 401
+        f.calls shouldBe 0
+        f.protocol.handle(RemoteRequest("GET", "/queue.js", emptyMap(), "")).contentType shouldBe "text/javascript; charset=utf-8"
+    }
+    "backspace and editor action are independent of draft text and deduplicate" {
+        val f = ProtocolFixture()
+        val token = f.pair()
+        f.call(token, type = "backspace", text = null).code shouldBe 200
+        f.call(token, type = "backspace", text = null).body.contains("DUPLICATE") shouldBe true
+        f.call(token, seq = 2, type = "editor_action", text = null).code shouldBe 200
+        f.calls shouldBe 2
+    }
     "paired commands preserve epochs and deduplicate lost acknowledgement" {
         val f = ProtocolFixture()
         val token = f.pair()
@@ -70,14 +101,15 @@ class RemoteInputProtocolTest : StringSpec({
 private class ProtocolFixture {
     var time = 0L
     var calls = 0
+    var accepted = true
     var beforeDispatch: () -> Unit = {}
     val sessions = EditorSessionController()
     val pairing = PairingManager { time }
     val epoch = sessions.begin(object : EditorSink {
         override fun isActive() = true
-        override fun insert(text: String): Boolean { calls++; return true }
-        override fun backspace() = true
-        override fun editorAction() = true
+        override fun insert(text: String): Boolean { calls++; return accepted }
+        override fun backspace(): Boolean { calls++; return accepted }
+        override fun editorAction(): Boolean { calls++; return accepted }
     })
     val pairToken = pairing.open(epoch)
     val protocol = RemoteInputProtocol(sessions, pairing, { block -> beforeDispatch(); block() }, { 3 }, { "page" })
@@ -86,10 +118,10 @@ private class ProtocolFixture {
         result.code shouldBe 200
         return Json.parseToJsonElement(result.body).jsonObject.getValue("clientToken").jsonPrimitive.content
     }
-    fun call(token: String, seq: Long = 1, text: String = "你好", type: String = "insert", epoch: EditorEpoch = this.epoch): RemoteResponse {
+    fun call(token: String, seq: Long = 1, text: String? = "你好", type: String = "insert", epoch: EditorEpoch = this.epoch): RemoteResponse {
         val body = buildJsonObject {
             put("sessionId", epoch.sessionId); put("generation", epoch.generation); put("seq", seq)
-            put("type", type); put("text", text)
+            put("type", type); if (text != null) put("text", text)
         }
         return protocol.handle(RemoteRequest("POST", "/api/command", mapOf("authorization" to "Bearer $token"), body.toString()))
     }

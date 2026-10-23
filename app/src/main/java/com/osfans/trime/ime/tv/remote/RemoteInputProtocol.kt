@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
 )
 @Serializable private data class StateBody(
     val sessionId: String, val generation: Long, val active: Boolean, val editorAction: Int?, val lastSeq: Long,
+    val lastStatus: String?,
 )
 @Serializable private data class ResultBody(val seq: Long, val status: String)
 
@@ -30,11 +31,11 @@ class RemoteInputProtocol(
 ) {
     private val json = Json { encodeDefaults = true }
     fun handle(request: RemoteRequest): RemoteResponse {
-        if (request.method == "GET" && request.path in setOf("/", "/app.js", "/style.css")) {
+        if (request.method == "GET" && request.path in setOf("/", "/app.js", "/queue.js", "/style.css")) {
             val path = if (request.path == "/") "index.html" else request.path.drop(1)
             val body = asset(path) ?: return error(404, "NOT_FOUND")
             return RemoteResponse(200, body, when (path) {
-                "app.js" -> "text/javascript; charset=utf-8"
+                "app.js", "queue.js" -> "text/javascript; charset=utf-8"
                 "style.css" -> "text/css; charset=utf-8"
                 else -> "text/html; charset=utf-8"
             })
@@ -75,7 +76,7 @@ class RemoteInputProtocol(
             if (!sessions.isActive()) return@dispatch error(409, "NO_EDITOR")
             if (command == null) {
                 return@dispatch RemoteResponse(200, json.encodeToString(StateBody(
-                    epoch.sessionId, epoch.generation, true, editorAction(), sessions.lastSeq,
+                    epoch.sessionId, epoch.generation, true, editorAction(), sessions.lastSeq, sessions.lastStatus?.name,
                 )))
             }
             if (command.epoch != epoch) return@dispatch error(409, "STALE_SESSION")

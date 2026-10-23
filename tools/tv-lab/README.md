@@ -103,4 +103,36 @@ python tools/tv-lab/remote_lab.py --serial 192.168.5.7:5555 \
 
 真实手机放行单独操作：在同一局域网手机浏览器打开电视“手机输入”显示的完整地址，
 发送“你好”，记录手机系统/浏览器、电视最终文字及探针 commitText。电脑测试通过不能代替此项。
-手机页面刷新或电视切换输入框后，需要结束并重新打开手机模式取得新地址；M2 再提供二维码。
+手机页面刷新或电视切换输入框后，需要结束并重新打开手机模式取得新地址；M2 已提供二维码。
+
+## M2 浏览器到真机
+
+先按 `tests/tv-web/package.json` 安装测试依赖和浏览器（Node 22.22.0）。
+
+```bash
+python tools/tv-lab/browser_lab.py --serial 192.168.5.7:5555 \
+  --out build/tv-lab/m2-chromium-unique --apk /absolute/path/to/tv-debug.apk \
+  --probe-apk tools/tv-lab/probe/build/outputs/apk/debug/trime-tv-probe-debug.apk
+python tools/tv-lab/browser_lab.py --serial 192.168.5.7:5555 \
+  --browser webkit --out build/tv-lab/m2-webkit-unique
+```
+
+可用 `--node` 指定 Node 22 的绝对路径。该脚本用真实电视所提供的网页、HTTP API 和 InputConnection，
+覆盖文本矩阵、1000字、选区、emoji退格、搜索、多行、切框和隐藏后的禁用发送。
+从电视截图解码二维码并核对实际配对 URL。凭据只通过测试进程 stdin 传递，不写命令或结果日志。
+每次测试单独快照、finally 恢复；结果来源为 `desktop_browser_direct_LAN`，不代表真实手机扫码。
+原生宿主可能在提交 ACK 之后才写出 TextWatcher 事件，断言最多等待5秒核对最终值。
+
+TCL 和 XMBOX 兼容性脚本：
+
+```bash
+python tools/tv-lab/app_browser_lab.py --serial 192.168.5.7:5555 \
+  --host tcl --out build/tv-lab/m2-tcl-unique
+python tools/tv-lab/app_browser_lab.py --serial 192.168.5.7:5555 \
+  --host xmbox --out build/tv-lab/m2-xmbox-unique
+```
+
+TCL 场景仅通过本轮新建的 `reverse tcp:18767` 加载静态测试编辑器，结束仅移除该映射。
+手机网页与写入 API 始终访问电视实际 LAN 的18765端口（占用时用实际备用端口），不经过转发。
+脚本会拒绝占用已有18767映射，避免影响屏幕共享或其他任务。XMBOX 使用现有首页的搜索入口；
+界面变化时脚本失败并保留截图/UI证据，不能盲用旧坐标。

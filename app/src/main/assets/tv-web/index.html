@@ -1,3 +1,24 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trime TV 手机输入</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body><main><h1>Trime TV 手机输入</h1><p id="status" role="status">正在连接电视…</p><p>在手机编辑后发送到电视当前光标或选区。密码请在电视上输入。</p><textarea id="draft" aria-label="发送到电视的文字" rows="6" disabled></textarea><button id="send" disabled>发送</button><p>切换输入框、刷新页面或关闭电视键盘后，请重新打开手机输入。</p></main></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <title>Trime TV 手机输入</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body><main>
+  <header><p class="brand">TRIME TV</p><h1>手机输入</h1></header>
+  <p id="status" role="status" aria-live="polite">正在连接电视…</p>
+  <label for="draft">手机草稿</label>
+  <p class="hint" id="draft-help">输入或长按粘贴，发送到电视当前光标或选区。这里不会显示电视已有的文字。</p>
+  <textarea id="draft" aria-describedby="draft-help count" placeholder="在这里输入文字…" rows="5" spellcheck="false" autocomplete="off"></textarea>
+  <p id="count" class="count">0 / 4096 字</p>
+  <button id="send" disabled>发送到电视</button>
+  <div class="actions"><button id="backspace" disabled>电视退格</button><button id="action" disabled>当前无完成动作</button></div>
+  <p class="hint">退格会删除电视上的选区或光标前一个字符。多行内容可直接换行后发送。</p>
+  <footer>切换电视输入框、隐藏键盘或刷新本页后，需要重新扫码。连接闲置 10 分钟会结束。密码请在电视上输入。</footer>
+  <noscript>请在启用 JavaScript 的系统浏览器中打开。</noscript>
+</main></body></html>

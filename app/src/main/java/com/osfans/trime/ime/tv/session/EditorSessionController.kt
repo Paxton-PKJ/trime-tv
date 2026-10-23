@@ -37,6 +37,9 @@ class EditorSessionController(private val checkThread: () -> Unit = ownerThreadC
     private var sink: EditorSink? = null
     private val results = LinkedHashMap<Long, SubmitStatus>()
 
+    val lastStatus: SubmitStatus?
+        get() { checkThread(); return results[lastSeq] }
+
     override fun begin(sink: EditorSink): EditorEpoch {
         checkThread()
         end()

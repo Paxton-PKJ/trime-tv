@@ -1,0 +1,8 @@
+{
+  "uniqueId": "com.google.zxing:core",
+  "name": "ZXing Core",
+  "artifactVersion": "3.5.3",
+  "description": "Offline QR code encoding for TV phone pairing",
+  "website": "https://github.com/zxing/zxing",
+  "licenses": ["Apache-2.0"]
+}

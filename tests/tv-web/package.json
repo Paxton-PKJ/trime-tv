@@ -1,0 +1,7 @@
+{
+  "name": "trime-tv-web-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node --test queue.test.mjs", "test:browser": "playwright test"},
+  "devDependencies": {"@playwright/test": "1.58.2", "jsqr": "1.4.0", "pngjs": "7.0.0"}
+}

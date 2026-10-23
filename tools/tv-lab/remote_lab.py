@@ -34,7 +34,7 @@ class RemoteLab(Lab):
                        f"{PROBE}.WindowDump")
         return json.loads(next(line for line in raw.splitlines() if line.startswith("[")))
 
-    def open_mode(self):
+    def pairing_url(self):
         nodes = self.nodes()
         button = next((n for n in nodes if n.get("text") == "手机输入"), None)
         if button is None:
@@ -53,6 +53,10 @@ class RemoteLab(Lab):
         # This is the TV interface address, reached from the desktop via LAN, never loopback/forward.
         if host in ("127.0.0.1", "localhost"):
             raise AssertionError("Loopback is not LAN evidence")
+        return origin + "/#pair=" + pair
+
+    def open_mode(self):
+        origin, pair = self.pairing_url().split("/#pair=")
         code, client = self.request(origin, "/api/pair", pair, {})
         assert code == 200, ("pair", code)
         self.results.append({"scenario": "desktop_LAN_pair", "origin": origin, "code": code})
@@ -111,10 +115,15 @@ class RemoteLab(Lab):
         return [json.loads(line) for line in raw.splitlines() if line]
 
     def assert_text(self, field, expected):
-        time.sleep(.3)
-        events = self.events()
-        values = [e["value"] for e in events if e["event"] == "text" and e["field"] == field]
-        actual = values[-1] if values else ""
+        # A successful IPC ACK precedes the host's TextWatcher and file flush.
+        deadline = time.monotonic() + 5
+        while True:
+            events = self.events()
+            values = [e["value"] for e in events if e["event"] == "text" and e["field"] == field]
+            actual = values[-1] if values else ""
+            if actual == expected or time.monotonic() >= deadline:
+                break
+            time.sleep(.2)
         assert actual == expected, (field, actual, expected)
         self.results.append({"scenario": "final_text", "field": field, "value": actual})
 

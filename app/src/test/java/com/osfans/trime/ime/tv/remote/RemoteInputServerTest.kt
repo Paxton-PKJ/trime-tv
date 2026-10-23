@@ -47,8 +47,15 @@ class RemoteInputServerTest : StringSpec({
         val server = RemoteInputServer(InetAddress.getLoopbackAddress(), 0, { true }, { RemoteResponse(200, "{}") })
         val port = server.port
         server.start()
-        val clients = (1..24).map { Socket(InetAddress.getLoopbackAddress(), port) }
+        val clients = mutableListOf<Socket>()
         try {
+            // Saturating the listener may reject at the OS backlog before accept() runs.
+            // That is an allowed overload result; every successfully opened socket still needs cleanup.
+            repeat(24) {
+                try { clients.add(Socket(InetAddress.getLoopbackAddress(), port)) }
+                catch (_: java.net.ConnectException) { /* Bounded backlog rejected excess load. */ }
+            }
+            (clients.size >= 4) shouldBe true
             Thread.sleep(150)
             (Thread.getAllStackTraces().keys.count { it.name == "tv-http-worker" } <= 4) shouldBe true
             clients.forEach { it.close() }

@@ -56,7 +56,7 @@ def main():
             if archive.read(asset) != source.read_bytes():
                 raise AssertionError(f"APK contains wrong asset bytes (check Git symlinks): {asset}")
             checked_assets.append(asset)
-        for filename in ("index.html", "app.js", "style.css"):
+        for filename in ("index.html", "app.js", "queue.js", "style.css"):
             asset = f"assets/tv-web/{filename}"
             if archive.read(asset) != (root / "app/src/main/assets/tv-web" / filename).read_bytes():
                 raise AssertionError(f"APK contains wrong web asset: {asset}")

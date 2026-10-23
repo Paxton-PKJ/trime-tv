@@ -146,7 +146,7 @@ class InputView(
     fun refreshPhoneInput() {
         val state = service.phoneInputState
         phonePanel.render(state, EditorPolicy.allowsRemote(service.currentInputEditorInfo))
-        val visibility = if (state == null) View.VISIBLE else View.INVISIBLE
+        val visibility = if (state == null) View.VISIBLE else View.GONE
         inputBar.view.visibility = visibility
         windowManager.view.visibility = visibility
     }

@@ -13,6 +13,21 @@ concurrency:
   group: tv-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  web:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.22.0'
+          cache: npm
+          cache-dependency-path: tests/tv-web/package-lock.json
+      - run: npm ci
+        working-directory: tests/tv-web
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: tests/tv-web
+      - run: npm test && npm run test:browser
+        working-directory: tests/tv-web
   baseline:
     runs-on: ubuntu-26.04
     env:

@@ -26,7 +26,7 @@ android {
         minSdk = 21
         targetSdk = 36
         versionCode = 20260901
-        versionName = "3.3.12-tv-m1"
+        versionName = "3.3.12-tv-m2"
 
         multiDexEnabled = true
         buildConfigField("String", "BUILDER", "\"${project.builder}\"")
@@ -133,6 +133,7 @@ ksp {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3") // Apache-2.0; offline pairing QR only.
     ksp(project(":codegen"))
     implementation(libs.kotlinx.coroutines)
     implementation(libs.kotlinx.serialization.json)
