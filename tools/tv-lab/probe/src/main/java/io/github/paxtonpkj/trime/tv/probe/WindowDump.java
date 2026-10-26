@@ -24,6 +24,9 @@ public final class WindowDump {
             item.put("text", node.getText() == null ? "" : node.getText().toString());
             item.put("class", String.valueOf(node.getClassName()));
             item.put("package", String.valueOf(node.getPackageName()));
+            item.put("description", node.getContentDescription() == null ? "" : node.getContentDescription().toString());
+            item.put("selected", node.isSelected());
+            item.put("focused", node.isFocused());
             item.put("bounds", "[" + bounds.left + "," + bounds.top + "][" + bounds.right + "," + bounds.bottom + "]");
             out.put(item);
             for (int i = 0; i < node.getChildCount(); i++) collect(node.getChild(i), out);

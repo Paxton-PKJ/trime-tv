@@ -88,7 +88,7 @@ Manifest 中保留的 `com.osfans.trime.*` Activity / service / launcher alias �
 输入视图顶部“手机输入”打开当前编辑器的临时 LAN 服务，显示二维码与手动配对地址。
 配对令牌放 URL fragment，2 分钟一次性兑换；页面内存中的独立客户端令牌闲置 10 分钟失效，
 状态轮询不续期。切换/重启输入连接、隐藏、销毁、视图/配置或网络变化都终止模式，需要显式重新打开。
-密码框不显示入口；Rime 未就绪或仍在组合时提示完成本地操作。模式内暂时收起本地键盘，返回可结束。
+密码框不显示入口；Rime 未就绪时禁止激活。TV 上仍有组合时，可用遥控器选择“提交当前候选 / 取消拼音 / 继续本地输入”；非 TV 保持原提示。模式内暂时收起本地键盘，返回可结束。
 
 代码位于 `ime/tv/session/` 与 `ime/tv/remote/`。HTTP 使用标准库 `ServerSocket`，没有新增依赖。
 曾审查 NanoHTTPD 2.3.1，其默认无限线程和宽松 framing 无法直接满足限制；为避免两层解析差异，
@@ -122,3 +122,29 @@ npm run test:browser
 覆盖队列、组合输入、发送中继续编辑、丢响应、重新扫码、断线、HTTP 状态和窄屏。
 Playwright Chromium/WebKit 是桌面浏览器引擎测试，不能写成真实 Android Chrome/iOS Safari 验收。
 本机 Node 26.4.0 的浏览器 ZIP 解压曾挂起，使用锁定 Node 22.22.0 安装及运行恢复正常。
+
+## TV 遥控器输入（M3）
+
+电视 UI mode 或 Leanback 设备自动使用 `ime/tv/ui/TvInputView`，其它设备保留 `InputView`。
+`focus/` 包不依赖 Android，负责布局、焦点和按压的生命周期；`TvRimeAdapter` 使用现有串行 Rime 队列，
+TV job 使用 IME 的主线程 lifecycleScope（上游 RimeSession 的 scope 是 Dispatchers.Default），
+JNI 仍由 RimeApi 自行调度。候选以当前页索引选择。只在当前窗口可见、引擎就绪且编辑器 revision 一致时接受激活。
+Rime 提交/组合消息保留产生它的 TV revision，避免切框后的迟到输出；直接 InputConnection 操作在 suspend 后再次核对目标。
+
+输入面板占 40% 屏高，手机二维码面板按其内容保留必要高度。方向键移动视觉焦点；确认只激活一次，
+在退格键上长按允许延迟 450ms 后每 100ms 删除一次。返回依次退出手机/组合选择/光标/符号面板、取消拼音、隐藏键盘。
+候选确认不触发 EditorInfo action；只有“搜索/完成/下一项”等功能键执行 action，多行字段插入换行。
+设置入口打开现有 MainActivity；35%/40%/45% 高度选项、字号、启用引导与完整 TV 设置在 M4 实现。
+
+```bash
+python tools/tv-lab/dpad_lab.py --serial 192.168.5.7:5555 \
+  --out build/tv-lab/m3-new-run \
+  --apk /absolute/path/to/tv-debug.apk \
+  --probe-apk tools/tv-lab/probe/build/outputs/apk/debug/trime-tv-probe-debug.apk
+```
+
+`--adb` 可显式指定 SDK 的 adb.exe。脚本只用遥控按键输入本地文本，通过辅助程序读取全部窗口的
+`tv:<stable-id>` / selected 属性确认焦点，并用独立探针记录真实 InputConnection；LAN 回归单列。
+默认运行全部场景，也可用 `--scenario core` / `--scenario edges` 分组复测。
+必须使用新证据目录。最终检查 `result.json` 的 `completed` / `passed` 和 `restore.json`，
+不可把中途通过的检查当作整轮完成。证据与待实测项见 [M3 验证](testing/2026-10-26-m3.md)。
