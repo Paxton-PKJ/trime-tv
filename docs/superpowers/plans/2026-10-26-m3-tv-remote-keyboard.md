@@ -67,3 +67,5 @@ Files: `tools/tv-lab/` 的 M3 自动化，`docs/testing/2026-10-26-m3.md`、开�
 - [x] 验证候选分页、符号、多行、返回、手机模式、密码框及窗口隐藏后的按键；截取 1080p 焦点/候选画面。
 - [x] 更新实施状态、APK SHA、测试计数与设备恢复结果；实体遥控器和共享客户端未实测则保留待验收。
 - [x] 提交 `feat: add TV remote keyboard and candidate navigation`。
+
+2026-10-26 补充：六轮实体遥控器验收通过，原输入法及前台界面已恢复；见[分轮记录](../../testing/2026-10-26-m3-physical-remote.md)。共享客户端主动按键保留待验收。
