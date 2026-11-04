@@ -4,6 +4,11 @@
 
 package com.osfans.trime.data.sync
 
+import com.osfans.trime.daemon.RimeDaemon
+import com.osfans.trime.ime.tv.setup.isTvDevice
+import com.osfans.trime.ime.tv.setup.TvRimeSetupState
+import com.osfans.trime.ime.tv.setup.SetupRequest
+import com.osfans.trime.ime.tv.setup.SetupReason
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -56,6 +61,11 @@ object RimeDataSync {
         context: Context = appContext,
         syncUserData: suspend () -> Boolean,
     ): Boolean {
+        if (isTvDevice(context)) {
+            return RimeDaemon.tvSetup.ensureReady(
+                SetupRequest(SetupReason.UserSync, exportAfterSuccess = true),
+            ) is TvRimeSetupState.Ready
+        }
         val dictSyncOk = syncUserData()
         if (!dictSyncOk) {
             Timber.w("Export skipped: Rime user sync failed")
@@ -150,7 +160,7 @@ object RimeDataSync {
                 DeployNotification.notifyPartialCopyIfNeeded(
                     importStats + removeResult.toCopyResult(),
                     "importToLocal",
-                )
+                ).also { check(it.failed == 0) { "Incomplete external import" } }
             }.onFailure { Timber.e(it, "importToLocal failed") }
         }.also { result ->
             if (!keepNotificationUntilDeploySuccess || result.isFailure) {

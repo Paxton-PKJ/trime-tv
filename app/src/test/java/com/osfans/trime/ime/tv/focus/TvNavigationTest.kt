@@ -5,11 +5,11 @@ import org.junit.Assert.*
 import io.kotest.core.spec.style.StringSpec
 
 class TvNavigationTest : StringSpec({
-    "everyKeyAndPageControlIsReachable" {
+    "everyKeyAndGlobalCandidateIsReachableWithoutPageButtons" {
         for (symbols in listOf(false, true)) for (phone in listOf(false, true)) for (count in listOf(0, 1, 5, 9)) {
             val model = TvFocusModel()
             model.configure(symbols, phone)
-            model.updateCandidates(count, previous = true, next = true)
+            model.updateCandidates((35 until 35 + count).toList())
             val seen = mutableSetOf(model.focus)
             val queue = ArrayDeque<TvFocus>().apply { add(model.focus) }
             while (queue.isNotEmpty()) {
@@ -30,17 +30,20 @@ class TvNavigationTest : StringSpec({
         assertEquals(TvZone.ACTIONS, model.move(TvDirection.UP).zone)
     }
 
-    "candidatesRestoreTheOriginalLetterAndPageToFirst" {
+    "candidatesRestoreTheOriginalLetterAndLatePagesDoNotStealFocus" {
         val model = TvFocusModel()
         model.select(TvFocus(TvZone.KEYS, "t"))
-        model.updateCandidates(5, previous = false, next = true)
+        model.updateCandidates((35..39).toList())
         model.move(TvDirection.UP)
         model.move(TvDirection.RIGHT)
         assertEquals("t", model.move(TvDirection.DOWN).itemId)
+        model.updateCandidates((40..44).toList(), 40)
+        assertEquals("t", model.focus.itemId)
         model.move(TvDirection.UP)
-        model.updateCandidates(5, previous = true, next = true, pageChanged = true)
-        assertEquals("candidate:0", model.focus.itemId)
-        model.updateCandidates(0, previous = false, next = false)
+        assertEquals("candidate:40", model.focus.itemId)
+        model.updateCandidates((45..49).toList(), 49)
+        assertEquals("candidate:49", model.focus.itemId)
+        model.updateCandidates(emptyList())
         assertEquals("t", model.focus.itemId)
     }
 

@@ -6,6 +6,11 @@
   -->
 
 <resources xmlns:xliff="urn:oasis:names:en:xliff:document:1.2">
+    <string name="tv_setup_title" translatable="false">TV 输入法引导</string>
+    <string name="tv_settings_title" translatable="false">TV 设置</string>
+    <string name="tv_recovery_title" translatable="false">恢复系统输入法</string>
+    <string name="tv_diagnostics_title" translatable="false">TV 诊断</string>
+    <string name="tv_test_hint" translatable="false">标准输入测试框</string>
     <!-- Input Method Platform Tittle  -->
     <string name="app_name_release">Trime TV</string>
     <string name="app_name_debug">Trime TV (Debug)</string>

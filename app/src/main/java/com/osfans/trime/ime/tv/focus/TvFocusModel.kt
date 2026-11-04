@@ -37,13 +37,11 @@ class TvFocusModel {
 
     fun restoreKey() { focus = lastKey }
 
-    fun updateCandidates(count: Int, previous: Boolean, next: Boolean, pageChanged: Boolean = false) {
-        candidates = if (count == 0) emptyList() else buildList {
-            if (previous) add("previous")
-            repeat(count) { add("candidate:$it") }
-            if (next) add("next")
+    fun updateCandidates(globalIndices: List<Int>, selectedGlobalIndex: Int? = null) {
+        candidates = globalIndices.map { "candidate:$it" }
+        if (focus.zone == TvZone.CANDIDATES && selectedGlobalIndex != null && "candidate:$selectedGlobalIndex" in candidates) {
+            focus = TvFocus(TvZone.CANDIDATES, "candidate:$selectedGlobalIndex")
         }
-        if (pageChanged && count > 0) focus = TvFocus(TvZone.CANDIDATES, "candidate:0")
         if (focus.zone == TvZone.CANDIDATES && focus.itemId !in candidates) restoreKey()
     }
 
@@ -73,7 +71,7 @@ class TvFocusModel {
                 when {
                     horizontal -> select(focus.copy(itemId = rows[row][(col + delta).coerceIn(rows[row].indices)].id))
                     row + delta in rows.indices -> select(focus.copy(itemId = nearest(rows[row + delta], center(col, rows[row].size))))
-                    direction == TvDirection.UP && candidates.isNotEmpty() -> focus = TvFocus(TvZone.CANDIDATES, "candidate:0")
+                    direction == TvDirection.UP && candidates.isNotEmpty() -> focus = TvFocus(TvZone.CANDIDATES, candidates.first())
                     else -> focus = TvFocus(TvZone.ACTIONS, nearest(actions, center(col, rows[row].size)))
                 }
             }

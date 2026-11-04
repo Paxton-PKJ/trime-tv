@@ -4,6 +4,7 @@
 
 package com.osfans.trime.ui.main
 
+import com.osfans.trime.ime.tv.setup.SetupReason
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import com.osfans.trime.daemon.RimeDaemon
@@ -14,7 +15,9 @@ class MainViewModel : ViewModel() {
 
     val topOptionsMenu = MutableLiveData<Boolean>()
 
-    val rime = RimeDaemon.createSession(javaClass.name)
+    val rime = RimeDaemon.createSession(javaClass.name, SetupReason.Activity)
+
+    val tvSetupState get() = RimeDaemon.tvSetup.state
 
     val restartBackgroundSyncWork = MutableLiveData(false)
 

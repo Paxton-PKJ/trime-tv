@@ -6,6 +6,14 @@ cmake_minimum_required(VERSION 3.18.0)
 
 project(trime VERSION 3.0.0)
 
+# Keep Android Debug usable for full dictionary deployment, with debug symbols.
+option(TRIME_OPTIMIZE_DEBUG_NATIVE "Optimize Android Debug native code" ON)
+if(ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Debug" AND TRIME_OPTIMIZE_DEBUG_NATIVE)
+  # Normal variables preserve toolchain flags without accumulating cache edits.
+  string(APPEND CMAKE_C_FLAGS_DEBUG " -O2 -g")
+  string(APPEND CMAKE_CXX_FLAGS_DEBUG " -O2 -g")
+endif()
+
 # for reproducible build
 add_link_options("LINKER:--hash-style=both,--build-id=none")
 

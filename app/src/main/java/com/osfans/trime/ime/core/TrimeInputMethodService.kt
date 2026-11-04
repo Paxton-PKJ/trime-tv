@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ime.core
 
+import com.osfans.trime.ime.tv.TvStartupTrace
+import com.osfans.trime.ime.tv.setup.TvRimeSetupState
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.IntentFilter
@@ -89,9 +91,19 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION ||
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
-    val tvRimeReady get() = rime.run { isReady }
+    val tvRimeReady get() = ::rime.isInitialized && RimeDaemon.isRuntimeReady &&
+        (!isTvDevice || RimeDaemon.isTvSessionReady(javaClass.name))
+    val tvSetupState get() = RimeDaemon.tvSetup.state
     val tvEditorRevision get() = editorRevision
-    private var editorRevision = 0L
+    @Volatile var tvCompositionRevision = 0L
+        private set
+
+    /** Invalidate before queuing mutations, so an already queued selection cannot target old text. */
+    fun invalidateTvCandidates() {
+        tvCompositionRevision++
+        tvInputView?.invalidateCandidates()
+    }
+    @Volatile private var editorRevision = 0L
     // Rime responses have no editor identity. Keep the producing TV epoch until the next
     // serialized operation starts, so late commit/preedit messages cannot target a new field.
     private var tvOutputRevision = -1L
@@ -100,7 +112,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
             when {
                 !isInputViewShown || currentInputConnection == null -> "当前没有可用输入框"
                 !EditorPolicy.allowsRemote(currentInputEditorInfo) -> "此输入框仅支持本地输入"
-                !rime.run { isReady } -> "词库正在准备，请稍后重试"
+                !tvRimeReady -> "词库正在准备，请稍后重试"
                 rime.run { statusCached.isComposing } || composingText.isNotEmpty() -> "请先提交当前候选或取消拼音，再打开手机输入"
                 else -> null
             }
@@ -112,7 +124,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     fun togglePhoneInput() {
         editorRevision++
         if (phoneInput.active) { phoneInput.stop(); return }
-        if (!rime.run { isReady }) {
+        if (!tvRimeReady) {
             Toast.makeText(this, "词库正在准备，请稍后重试", Toast.LENGTH_SHORT).show()
             return
         }
@@ -126,10 +138,10 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         }
     }
     private var candidatesView: CandidatesView? = null
-    private val navBarManager = NavigationBarManager()
+    private val navBarManager by lazy { NavigationBarManager() }
     private val inputDeviceManager = InputDeviceManager { useVirtualKeyboard, useCandidatesView ->
         postRimeJob {
-            setCandidatePagingMode(useCandidatesView)
+            setCandidatePagingMode(!isTvDevice && useCandidatesView)
         }
         currentInputConnection?.monitorCursorAnchor(useCandidatesView)
         window.window?.let {
@@ -155,7 +167,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     @Keep
     private val recreateInputViewListener =
         PreferenceDelegate.OnChangeListener<Any> { _, _ ->
-            replaceInputView(ThemeManager.activeTheme)
+            if (!isTvDevice) replaceInputView(ThemeManager.activeTheme)
         }
 
     @Keep
@@ -182,9 +194,15 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         scope: CoroutineScope,
         block: suspend () -> Unit,
     ): Job {
-        val job = scope.launch(start = CoroutineStart.LAZY) { block() }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try { block() }
+            catch (e: com.osfans.trime.ime.tv.setup.TvSessionUnavailable) { Timber.w(e, "TV setup requires recovery") }
+            catch (e: com.osfans.trime.ime.tv.setup.TvSessionClosed) { Timber.d("TV session was closed") }
+        }
         jobs.trySend(job)
-        return job
+        // join() on a LAZY job starts it at once, ahead of earlier queued work. Callers that
+        // wait get a completion handle instead, so the queue alone decides the order.
+        return Job().also { done -> job.invokeOnCompletion { done.complete() } }
     }
 
     /**
@@ -194,18 +212,26 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
      * subsequent operations can start if the prior operation is not finished (suspended),
      * [postRimeJob] ensures that operations are executed sequentially.
      */
-    fun postRimeJob(block: suspend RimeApi.() -> Unit) = postJob(rime.lifecycleScope) { rime.runOnReady(block) }
+    fun postRimeJob(block: suspend RimeApi.() -> Unit): Job {
+        if (isTvDevice) {
+            invalidateTvCandidates()
+            if (!tvRimeReady) return lifecycleScope.launch { }
+        }
+        return postJob(rime.lifecycleScope) {
+            if (!isTvDevice || tvRimeReady) rime.runOnReady(block)
+        }
+    }
 
     // RimeSession.lifecycleScope uses Dispatchers.Default. TV jobs also touch views and
     // InputConnection, so keep their caller on the IME main thread; RimeApi dispatches JNI itself.
     private fun postTvLifecycleJob(block: suspend RimeApi.() -> Unit) = postJob(lifecycleScope) { rime.runOnReady(block) }
 
     /** Reject delayed TV work after a target change; never queue activation while deploying. */
-    fun postTvRimeJob(block: suspend RimeApi.() -> Unit): Job? {
+    fun postTvRimeJob(isCurrent: () -> Boolean = { true }, block: suspend RimeApi.() -> Unit): Job? {
         if (!tvRimeReady || !isInputViewShown || phoneInput.active) return null
         val revision = editorRevision
         return postTvLifecycleJob {
-            if (isTvEditorCurrent(revision)) {
+            if (isTvEditorCurrent(revision) && isCurrent()) {
                 tvOutputRevision = revision
                 block()
             }
@@ -217,6 +243,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
 
     fun handleTvBack() {
         if (!tvRimeReady) { requestHideSelf(0); return }
+        invalidateTvCandidates()
         postTvRimeJob {
             if (statusCached.isComposing || composingText.isNotEmpty()) clearComposition()
             else requestHideSelf(0)
@@ -231,6 +258,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     fun resolveTvPhoneComposition(commit: Boolean) {
+        invalidateTvCandidates()
         val revision = editorRevision
         val job = postTvRimeJob {
             if (commit) commitComposition() else clearComposition()
@@ -246,6 +274,11 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         phoneInput.stop()
         tvInputView?.finishInput()
         requestHideSelf(0)
+    }
+
+    companion object {
+        private var activeTvService = java.lang.ref.WeakReference<TrimeInputMethodService>(null)
+        fun endActiveTvInputForSettings() { activeTvService.get()?.endTvInputForSettings() }
     }
 
     private suspend fun updateRimeOption(api: RimeApi) {
@@ -271,12 +304,39 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onCreate() {
+        if (isTvDevice) {
+            activeTvService = java.lang.ref.WeakReference(this)
+            TvStartupTrace.init(filesDir)
+        }
         rime = RimeDaemon.createSession(javaClass.name)
         lifecycleScope.launch {
             jobs.consumeEach { it.join() }
         }
+        if (isTvDevice) lifecycleScope.launch {
+            RimeDaemon.tvSetup.state.collect { state ->
+                invalidateTvCandidates()
+                if (state !is TvRimeSetupState.Ready) {
+                    editorRevision++
+                    tvKeyRouter.suspendPresses()
+                    phoneInput.stop()
+                } else postTvLifecycleJob {
+                    // This handle may still be completing its shared preparation task. Await
+                    // it in the existing IME queue, then configure the CURRENT editor epoch.
+                    tvOutputRevision = editorRevision
+                    setCandidatePagingMode(false)
+                    updateRimeOption(this)
+                    currentInputEditorInfo?.let { editor ->
+                        val cls = editor.inputType and InputType.TYPE_MASK_CLASS
+                        setRuntimeOption("ascii_mode", cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || !EditorPolicy.allowsRemote(editor))
+                    }
+                    // The session is now established on a Ready engine: keys produce candidates.
+                    if (tvRimeReady) TvStartupTrace.dictionaryUsable()
+                }
+                tvInputView?.refreshPhoneInput()
+            }
+        }
         lifecycleScope.launch {
-            rime.run { messageFlow }.collect {
+            RimeDaemon.messageFlow.collect {
                 handleRimeMessage(it)
             }
         }
@@ -284,8 +344,9 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
             it.registerOnChangeListener(recreateInputViewListener)
         }
         prefs.candidates.registerOnChangeListener(recreateCandidatesViewListener)
-        // ensure theme and color managers are initialized after rime is ready
-        lifecycleScope.launch {
+        // TV renders its own fixed surface, including before resource preparation.
+        // Touch themes must never become a prerequisite for framework IME callbacks.
+        if (!isTvDevice) lifecycleScope.launch {
             rime.runOnReady {
                 ThemeManager.init(resources.configuration)
                 ThemeManager.addOnChangedListener(onThemeChangeListener)
@@ -304,7 +365,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     private fun handleRimeMessage(it: RimeMessage<*>) {
         if (isTvDevice && tvOutputRevision != editorRevision &&
             (it is RimeMessage.CommitTextMessage || it is RimeMessage.InlinePreeditMessage ||
-                it is RimeMessage.KeyMessage || it is RimeMessage.CompositionMessage || it is RimeMessage.PagedCandidatesMessage)
+                it is RimeMessage.KeyMessage || it is RimeMessage.CompositionMessage || it is RimeMessage.PagedCandidatesMessage ||
+                it is RimeMessage.BulkCandidatesMessage)
         ) return
         tvInputView?.handleRimeMessage(it)
         when (it) {
@@ -368,7 +430,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
                     }
                 }
             is RimeMessage.DeployMessage -> {
-                if (it.data == RimeMessage.DeployMessage.State.Success) {
+                if (!isTvDevice && it.data == RimeMessage.DeployMessage.State.Success) {
                     ThemeManager.selectTheme(ThemeManager.prefs.selectedTheme.getValue())
                 }
             }
@@ -380,19 +442,22 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         editorRevision++
         phoneInput.stop()
         tvInputView?.finishInput()
-        if (isTvDevice) {
-            inputView = null
-            return TvInputView(this, tvKeyRouter).also {
-                tvInputView = it
-                setInputView(it)
-                currentInputEditorInfo?.let(it::startInput)
-            }
-        }
         val newInputView = InputView(this, rime, theme)
         setInputView(newInputView)
         inputDeviceManager.setInputView(newInputView)
         inputView = newInputView
         return newInputView
+    }
+
+    private fun createTvInputView() {
+        editorRevision++
+        phoneInput.stop()
+        tvInputView?.finishInput()
+        TvInputView(this, tvKeyRouter).also {
+            tvInputView = it
+            setInputView(it)
+            currentInputEditorInfo?.let(it::startInput)
+        }
     }
 
     private fun replaceCandidateView(theme: Theme): CandidatesView {
@@ -419,6 +484,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onDestroy() {
+        if (activeTvService.get() === this) activeTvService.clear()
         phoneInput.stop()
         InputFeedbackManager.destroy()
         inputView = null
@@ -428,8 +494,10 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
             it.unregisterOnChangeListener(recreateInputViewListener)
         }
         prefs.candidates.unregisterOnChangeListener(recreateCandidatesViewListener)
-        ThemeManager.removeOnChangedListener(onThemeChangeListener)
-        ColorManager.removeOnChangedListener(onColorChangeListener)
+        if (!isTvDevice) {
+            ThemeManager.removeOnChangedListener(onThemeChangeListener)
+            ColorManager.removeOnChangedListener(onColorChangeListener)
+        }
         super.onDestroy()
         unregisterReceiver(rimeIntentReceiver)
         RimeDaemon.destroySession(javaClass.name)
@@ -615,7 +683,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
 
     override fun onCreateInputView(): View? {
         Timber.d("onCreateInputView")
-        replaceInputViews(ThemeManager.activeTheme)
+        if (isTvDevice) createTvInputView()
+        else replaceInputViews(ThemeManager.activeTheme)
         // We will call `setInputView` by ourselves. This is fine.
         return null
     }
@@ -672,13 +741,13 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
 
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
-        if (!inlineSuggestions || !inputDeviceManager.useVirtualKeyboard) return null
+        if (isTvDevice || !inlineSuggestions || !inputDeviceManager.useVirtualKeyboard) return null
         return InlineSuggestions.createRequest(this)
     }
 
     @SuppressLint("NewApi")
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
-        if (!inputDeviceManager.useVirtualKeyboard) return false
+        if (isTvDevice || !inputDeviceManager.useVirtualKeyboard) return false
         return inputView?.handleInlineSuggestions(response) == true
     }
 
@@ -689,20 +758,23 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         editorRevision++
         phoneInput.stop()
         Timber.d("onStartInputView: restarting=$restarting")
-        InputFeedbackManager.startInput()
         if (isTvDevice) {
             val revision = editorRevision
             tvInputView?.startInput(attribute)
             postTvLifecycleJob {
                 if (revision != editorRevision) return@postTvLifecycleJob
                 tvOutputRevision = revision
-                setCandidatePagingMode(true)
+                setCandidatePagingMode(false)
                 updateRimeOption(this)
                 val cls = attribute.inputType and InputType.TYPE_MASK_CLASS
                 setRuntimeOption("ascii_mode", cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || !EditorPolicy.allowsRemote(attribute))
+                if (revision == editorRevision && tvRimeReady && isInputViewShown && EditorPolicy.allowsRemote(attribute) &&
+                    (attribute.privateImeOptions == "tv_phone_pair" || com.osfans.trime.ui.tv.PersistentTvPreferences.get(this@TrimeInputMethodService).settings.value.defaultMode == com.osfans.trime.ui.tv.TvDefaultMode.Phone)
+                ) togglePhoneInput()
             }
             return
         }
+        InputFeedbackManager.startInput()
         postRimeJob {
             updateRimeOption(this)
         }
@@ -879,6 +951,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     private fun forwardKeyEvent(event: KeyEvent): Boolean {
         if (isTvDevice) {
             if (!isInputViewShown) return false
+            invalidateTvCandidates()
             postTvRimeJob { processKey(KeyValue.fromKeyEvent(event), KeyModifiers.fromKeyEvent(event), isVirtual = false) }
             return true
         }
@@ -908,7 +981,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
             if (keyCode == KeyEvent.KEYCODE_BACK) phoneInput.stop()
             return true
         }
-        if (inputDeviceManager.evaluateOnKeyDown(event, this)) {
+        if (!isTvDevice && inputDeviceManager.evaluateOnKeyDown(event, this)) {
             decorLocationUpdated = false
             forceShowSelf()
         }
@@ -935,10 +1008,27 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         super.onFinishInput()
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        if (isTvDevice) {
+            TvStartupTrace.keyboardShown(usable = tvRimeReady)
+            // The window surface stays hidden until its first frame is drawn; that is when the user sees it.
+            tvInputView?.let { view ->
+                view.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+                    override fun onDraw() {
+                        view.post { view.viewTreeObserver.removeOnDrawListener(this) }
+                        TvStartupTrace.keyboardDrawn()
+                    }
+                })
+            }
+        }
+    }
+
     override fun onWindowHidden() {
         editorRevision++
         phoneInput.stop()
         tvInputView?.finishInput()
+        if (isTvDevice) TvStartupTrace.keyboardHidden()
         super.onWindowHidden()
     }
 
@@ -1142,7 +1232,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     fun getActiveText(type: Int): String {
-        val rimeComposition = rime.run { compositionCached }
+        val rimeComposition = if (isTvDevice && !tvRimeReady) com.osfans.trime.core.CompositionProto() else rime.run { compositionCached }
         val selected = currentInputConnection?.getSelectedText(0)?.toString()
         val commitPreview = rimeComposition.commitTextPreview
         val preedit = rimeComposition.preedit ?: ""

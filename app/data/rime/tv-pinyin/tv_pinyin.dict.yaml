@@ -1,0 +1,13 @@
+# Project-written wrapper; upstream tables are unmodified.
+---
+name: tv_pinyin
+version: "2026-10-27"
+sort: by_weight
+use_preset_vocabulary: false
+import_tables:
+  - cn_dicts/8105
+  - cn_dicts/base
+  - cn_dicts/ext
+  - cn_dicts/tencent
+  - cn_dicts/others
+...

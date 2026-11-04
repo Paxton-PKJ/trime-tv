@@ -21,6 +21,7 @@ internal class TvKeyView(context: Context, val focusId: TvFocus, label: String, 
         textSize = size
         gravity = Gravity.CENTER
         setSingleLine()
+        includeFontPadding = false
         ellipsize = TextUtils.TruncateAt.END
         setPadding(dp(6), 0, dp(6), 0)
         isFocusable = false // The pure focus graph owns navigation; Android must not move the host editor.
@@ -40,6 +41,8 @@ internal class TvKeyView(context: Context, val focusId: TvFocus, label: String, 
 
 class TvKeyboardView(context: Context, private val activate: (TvFocus) -> Unit) : LinearLayout(context) {
     private val keys = mutableListOf<TvKeyView>()
+    var keyTextSizeSp = 22f
+        set(value) { field = value; keys.forEach { it.textSize = value } }
     init { orientation = VERTICAL }
 
     fun render(rows: List<List<TvKey>>) {
@@ -48,7 +51,7 @@ class TvKeyboardView(context: Context, private val activate: (TvFocus) -> Unit) 
         rows.forEach { row ->
             val strip = LinearLayout(context)
             row.forEach { key ->
-                val view = TvKeyView(context, TvFocus(TvZone.KEYS, key.id), key.label)
+                val view = TvKeyView(context, TvFocus(TvZone.KEYS, key.id), key.label, keyTextSizeSp)
                 view.setOnClickListener { activate(view.focusId) }
                 keys.add(view)
                 strip.addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(3, 3, 3, 3) })

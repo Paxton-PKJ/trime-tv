@@ -11,6 +11,11 @@ import com.osfans.trime.data.opencc.OpenCCDictManager
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.data.sync.ExternalSyncFallback
 import com.osfans.trime.data.sync.RimeDataSync
+import com.osfans.trime.ime.tv.setup.SetupReason
+import com.osfans.trime.ime.tv.setup.SetupRequest
+import com.osfans.trime.ime.tv.setup.TvRimeSetupState
+import com.osfans.trime.ime.tv.setup.isTvDevice
+import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.ime.core.InlinePreeditMode
 import com.osfans.trime.util.appContext
 import kotlinx.coroutines.CompletableDeferred
@@ -62,7 +67,7 @@ class Rime :
         RimeDispatcher(
             object : RimeDispatcher.RimeController {
                 override fun nativeStartup() {
-                    startRime(false)
+                    startRime(startupFullCheck, startupUseTvPrebuilt)
                     lifecycleRegistry.emitEvent(RimeLifecycle.Event.ON_READY)
                 }
 
@@ -79,6 +84,8 @@ class Rime :
     private var isNullInputType = true
     private var lastAsciiTipsText = ""
     private var pagingMode = false
+    private var startupFullCheck = false
+    private var startupUseTvPrebuilt = true
 
     init {
         if (lifecycle.currentState != RimeLifecycle.State.STOPPED) {
@@ -94,21 +101,22 @@ class Rime :
         getCurrentRimeSchema() == ".default" // 無方案
     }
 
-    override suspend fun deploy(skipImport: Boolean) = RimeMaintenanceMutex.withLock {
-        if (RimeDataSync.usesExternalSync()) {
-            if (!RimeDataSync.hasExternalAccess(appContext)) {
-                ExternalSyncFallback.fallbackToAppStorage(appContext)
-            }
+    override suspend fun deploy(skipImport: Boolean) {
+        if (isTvDevice()) {
+            check(RimeDaemon.tvSetup.ensureReady(SetupRequest(SetupReason.ExplicitDeploy, skipImport)) is TvRimeSetupState.Ready) { "TV deployment failed" }
+            return
         }
-        if (RimeDataSync.usesExternalSync() && !skipImport) {
-            val importResult =
-                RimeDataSync.importToLocal(appContext, keepNotificationUntilDeploySuccess = true)
-            if (importResult.isFailure) {
-                ExternalSyncFallback.fallbackToAppStorage(appContext, importResult.exceptionOrNull())
-            } else {
-                Timber.i("Import finished: ${importResult.getOrNull()}")
+        RimeMaintenanceMutex.withLock {
+            if (RimeDataSync.usesExternalSync() && !skipImport) {
+                if (!RimeDataSync.hasExternalAccess(appContext)) ExternalSyncFallback.fallbackToAppStorage(appContext)
+                RimeDataSync.importToLocal(appContext).getOrThrow()
             }
+            withContext(Dispatchers.IO) { DataManager.syncInMaintenance() }
+            deployInMaintenance()
         }
+    }
+
+    internal suspend fun deployInMaintenance() {
         val deployFinished = CompletableDeferred<Boolean>()
         val deployHandler: (RimeMessage<*>) -> Unit = { message ->
             if (message is RimeMessage.DeployMessage) {
@@ -141,22 +149,23 @@ class Rime :
         }
     }
 
-    override suspend fun updateConfig() = withRimeContext {
-        exitRime()
-        startRime(false)
+    override suspend fun updateConfig() {
+        if (isTvDevice()) { deploy(false); return }
+        RimeMaintenanceMutex.withLock {
+            withContext(Dispatchers.IO) { DataManager.syncInMaintenance() }
+            withRimeContext { exitRime(); startRime(false) }
+        }
     }
 
-    override suspend fun syncUserData(): Boolean = RimeMaintenanceMutex.withLock {
-        // Keep the local user data dir a fresh copy of the external tree before
-        // syncing. The first sync also migrates the user databases (imported
-        // once, never synced afterwards, see UserDbMigration); every subsequent
-        // sync imports incrementally (SyncIndex) before the rime maintenance
-        // runs. The import progress notification is suppressed so syncing does
-        // not show a deploy notification.
-        if (RimeDataSync.usesExternalSync() && RimeDataSync.hasExternalAccess(appContext)) {
-            RimeDataSync.importToLocal(appContext, showProgress = false)
-                .onFailure { Timber.e(it, "Failed to import before user-data sync") }
+    override suspend fun syncUserData(): Boolean {
+        if (isTvDevice()) return RimeDaemon.tvSetup.ensureReady(SetupRequest(SetupReason.UserSync)) is TvRimeSetupState.Ready
+        return RimeMaintenanceMutex.withLock {
+            if (RimeDataSync.usesExternalSync()) RimeDataSync.importToLocal(appContext, showProgress = false).getOrThrow()
+            syncUserDataInMaintenance()
         }
+    }
+
+    internal suspend fun syncUserDataInMaintenance(): Boolean {
         // RimeSyncUserData schedules maintenance asynchronously and returns once the
         // worker is started. Wait for DeployMessage so callers (e.g. export) only
         // proceed after sync/<installation_id>/ has been written.
@@ -186,13 +195,36 @@ class Rime :
             } finally {
                 unregisterRimeMessageHandler(syncHandler)
             }
-        if (!syncOk) return@withLock false
-        if (!RimeDataSync.usesExternalSync()) return@withLock true
-        if (!RimeDataSync.hasExternalAccess(appContext)) {
-            Timber.w("Export skipped: no data path selected")
-            return@withLock false
+        return syncOk
+    }
+
+    /** Drains dispatched JNI work; native finalize flushes user databases. */
+    internal suspend fun quiesceInMaintenance() {
+        if (!isReady) return
+        withRimeContext { clearRimeComposition() }
+        withContext(Dispatchers.IO) { finalize() }
+    }
+
+    /** On TV, [useTvPrebuilt] = false starts a restored backup's own artifacts, still without compiling. */
+    internal suspend fun startInMaintenance(fullCheck: Boolean = false, useTvPrebuilt: Boolean = true) {
+        val finished = CompletableDeferred<Boolean>()
+        val handler: (RimeMessage<*>) -> Unit = { message ->
+            if (message is RimeMessage.DeployMessage) when (message.data) {
+                RimeMessage.DeployMessage.State.Success -> finished.complete(true)
+                RimeMessage.DeployMessage.State.Failure -> finished.complete(false)
+                else -> Unit
+            }
         }
-        RimeDataSync.exportToExternal(appContext).isSuccess
+        if (fullCheck) registerRimeMessageHandler(handler)
+        try {
+            withContext(Dispatchers.IO) { startup(fullCheck, useTvPrebuilt) }
+            withTimeout(5.minutes) {
+                lifecycle.whenReady { }
+                if (fullCheck) check(finished.await()) { "Rime deploy failed" }
+            }
+        } finally {
+            if (fullCheck) unregisterRimeMessageHandler(handler)
+        }
     }
 
     override suspend fun processKey(
@@ -231,6 +263,9 @@ class Rime :
     override suspend fun selectCandidate(idx: Int, global: Boolean): Boolean = withRimeContext {
         selectRimeCandidate(idx, global).also { emitResponse() }
     }
+
+    override suspend fun selectCandidateIfCurrent(idx: Int, global: Boolean, isCurrent: () -> Boolean): Boolean =
+        selectCandidateOnDispatcher(dispatcher, isCurrent, { selectRimeCandidate(idx, global) }, { emitResponse() })
 
     override suspend fun deleteCandidate(idx: Int, global: Boolean): Boolean = withRimeContext {
         deleteRimeCandidate(idx, global).also { emitResponse() }
@@ -299,19 +334,25 @@ class Rime :
         emitResponse()
     }
 
-    private fun startRime(fullCheck: Boolean) {
-        DataManager.sync()
+    private fun startRime(fullCheck: Boolean, useTvPrebuilt: Boolean = true) {
         val sharedDataDir = DataManager.sharedDataDir.absolutePath
         val userDataDir = DataManager.userDataDir.absolutePath
+        // TV never compiles: it runs build-time artifacts only. Elsewhere the prebuilt
+        // table still saves a rebuild because the dictionary sources are not bundled.
+        val tv = isTvDevice()
+        val prebuilt = DataManager.tvPrebuilt?.takeIf { useTvPrebuilt && it.link() }?.directory?.absolutePath
         Timber.d(
             """
             Starting rime with:
             sharedDataDir: $sharedDataDir
             userDataDir: $userDataDir
+            prebuiltDir: $prebuilt
             fullCheck: $fullCheck
+            prebuiltOnly: $tv
             """.trimIndent(),
         )
-        startupRime(sharedDataDir, userDataDir, BuildConfig.BUILD_VERSION_NAME, fullCheck)
+        startupRime(sharedDataDir, userDataDir, BuildConfig.BUILD_VERSION_NAME, fullCheck && !tv,
+            prebuilt, prebuilt?.takeIf { tv }, tv)
     }
 
     private fun processKeyInner(value: Int, modifiers: Int, isVirtual: Boolean): Boolean {
@@ -440,7 +481,9 @@ class Rime :
         }
     }
 
-    fun startup() {
+    internal fun startup(fullCheck: Boolean = false, useTvPrebuilt: Boolean = true) {
+        startupFullCheck = fullCheck
+        startupUseTvPrebuilt = useTvPrebuilt
         if (!RimeDataSync.isStorageAvailable(appContext)) {
             Timber.w("Skip starting rime: storage not available!")
             return
@@ -490,6 +533,9 @@ class Rime :
             userDir: String,
             versionName: String,
             fullCheck: Boolean,
+            prebuiltDir: String?,
+            stagingDir: String?,
+            prebuiltOnly: Boolean,
         )
 
         @JvmStatic

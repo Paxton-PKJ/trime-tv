@@ -12,6 +12,8 @@ import android.view.KeyEvent
 import com.osfans.trime.ui.main.ClipEditActivity
 import com.osfans.trime.ui.main.LogActivity
 import com.osfans.trime.ui.main.MainActivity
+import com.osfans.trime.ui.tv.TvEntryActivity
+import com.osfans.trime.ui.tv.isTelevision
 import com.osfans.trime.ui.main.NavigationRoute
 import timber.log.Timber
 
@@ -44,7 +46,7 @@ object AppUtils {
     } ?: false
 
     fun launchMainActivity(context: Context) {
-        context.startActivity<MainActivity> {
+        context.startActivity<TvEntryActivity> {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
         }
     }
@@ -53,6 +55,7 @@ object AppUtils {
         context: Context,
         route: NavigationRoute,
     ) {
+        if (context.isTelevision()) { launchMainActivity(context); return }
         context.startActivity<MainActivity> {
             action = Intent.ACTION_RUN
             putExtra(MainActivity.EXTRA_SETTINGS_ROUTE, route)

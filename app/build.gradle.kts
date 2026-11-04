@@ -16,6 +16,25 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// TV dictionaries are compiled on the build host; the TV never compiles them.
+val tvPrebuiltDir = layout.buildDirectory.dir("generated/tv-prebuilt")
+val generateTvPrebuilt by tasks.registering(Exec::class) {
+    val abis = (project.buildAbiOverride?.split(",") ?: Versions.supportedAbis).sorted().joinToString(",")
+    val librimeRevision =
+        providers.exec {
+            commandLine("git", "-C", rootProject.file("app/src/main/jni/librime").path, "rev-parse", "HEAD")
+        }.standardOutput.asText.get().trim()
+    inputs.dir("data/rime/tv-pinyin").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file("tools/tv-dict")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("abis", abis)
+    inputs.property("librime", librimeRevision)
+    outputs.dir(tvPrebuiltDir)
+    val python = providers.environmentVariable("PYTHON").orElse(if (org.gradle.internal.os.OperatingSystem.current().isWindows) "python" else "python3")
+    commandLine(python.get(), rootProject.file("tools/tv-dict/generate_prebuilt.py").path,
+        "--output", tvPrebuiltDir.get().asFile.path, "--abis", abis)
+}
+tasks.named("preBuild") { dependsOn(generateTvPrebuilt) }
+
 android {
     namespace = "com.osfans.trime"
     compileSdk = 36
@@ -25,6 +44,7 @@ android {
         applicationId = "io.github.paxtonpkj.trime.tv"
         minSdk = 21
         targetSdk = 36
+        testInstrumentationRunner = "com.osfans.trime.ui.tv.TvSetupTestRunner"
         versionCode = 20260901
         versionName = "3.3.12-tv-m3"
 
@@ -100,7 +120,16 @@ android {
         includeInBundle = false
     }
 
+    sourceSets.getByName("main") {
+        jniLibs.directories.add(tvPrebuiltDir.get().dir("jniLibs").asFile.path)
+        assets.directories.add(tvPrebuiltDir.get().dir("assets").asFile.path)
+    }
+
     packaging {
+        jniLibs {
+            // Build-time Rime dictionary artifacts, not ELF; never strip them.
+            keepDebugSymbols += "**/libtvrime_*.so"
+        }
         resources {
             excludes +=
                 setOf(

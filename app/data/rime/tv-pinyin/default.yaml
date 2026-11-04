@@ -1,0 +1,20 @@
+# Project-owned TV defaults. User patches are maintained separately.
+config_version: "2026-10-27"
+schema_list:
+  - schema: tv_pinyin
+menu:
+  page_size: 5
+switcher:
+  caption: 方案选单
+  hotkeys: [Control+grave]
+  save_options: [ascii_mode]
+  fold_options: true
+  abbreviate_options: true
+ascii_composer:
+  good_old_caps_lock: true
+  switch_key:
+    Caps_Lock: clear
+    Shift_L: commit_code
+    Shift_R: commit_code
+    Control_L: noop
+    Control_R: noop

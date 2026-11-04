@@ -51,10 +51,22 @@ class Rime {
     trime_traits.distribution_name = "Trime";
     trime_traits.distribution_code_name = "trime";
     trime_traits.distribution_version = versionName;
+    const char* prebuiltDir = getenv("RIME_PREBUILT_DATA_DIR");
+    const char* stagingDir = getenv("RIME_STAGING_DIR");
+    if (prebuiltDir) trime_traits.prebuilt_data_dir = prebuiltDir;
+    if (stagingDir) trime_traits.staging_dir = stagingDir;
+    const bool prebuiltOnly = getenv("RIME_PREBUILT_ONLY") != nullptr;
 
     rime->setup(&trime_traits);
     rime->initialize(&trime_traits);
     rime->set_notification_handler(notificationHandler, GlobalRef->jvm);
+    if (prebuiltOnly) {
+      // Artifacts were compiled at build time; never schedule workspace or
+      // dictionary maintenance. Only refresh installation.yaml (user id).
+      rime->deployer_initialize(&trime_traits);
+      rime->run_task("installation_update");
+      return;
+    }
     rime->start_maintenance(fullCheck);
   }
 
@@ -238,12 +250,26 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* jvm, void* reserved) {
 
 extern "C" JNIEXPORT void JNICALL Java_com_osfans_trime_core_Rime_startupRime(
     JNIEnv* env, jclass clazz, jstring shared_dir, jstring user_dir,
-    jstring version_name, jboolean full_check) {
+    jstring version_name, jboolean full_check, jstring prebuilt_dir,
+    jstring staging_dir, jboolean prebuilt_only) {
   // for rime shared data dir
   setenv("RIME_SHARED_DATA_DIR", CString(env, shared_dir), 1);
   // for rime user data dir
   setenv("RIME_USER_DATA_DIR", CString(env, user_dir), 1);
   setenv("RIME_DISTRIBUTION_VERSION", CString(env, version_name), 1);
+  // optional build-time artifacts; unset keeps librime defaults
+  if (prebuilt_dir)
+    setenv("RIME_PREBUILT_DATA_DIR", CString(env, prebuilt_dir), 1);
+  else
+    unsetenv("RIME_PREBUILT_DATA_DIR");
+  if (staging_dir)
+    setenv("RIME_STAGING_DIR", CString(env, staging_dir), 1);
+  else
+    unsetenv("RIME_STAGING_DIR");
+  if (prebuilt_only)
+    setenv("RIME_PREBUILT_ONLY", "1", 1);
+  else
+    unsetenv("RIME_PREBUILT_ONLY");
 
   auto notificationHandler = [](void* context_object, RimeSessionId session_id,
                                 const char* message_type,

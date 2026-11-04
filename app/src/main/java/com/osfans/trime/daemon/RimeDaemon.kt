@@ -11,8 +11,18 @@ import com.osfans.trime.R
 import com.osfans.trime.TrimeApplication
 import com.osfans.trime.core.Rime
 import com.osfans.trime.core.RimeApi
-import com.osfans.trime.core.RimeLifecycle
 import com.osfans.trime.core.RimeMessage
+import com.osfans.trime.core.RimeMaintenanceMutex
+import com.osfans.trime.data.base.DataManager
+import com.osfans.trime.ime.tv.setup.AndroidTvRimeSetupBackend
+import com.osfans.trime.ime.tv.setup.SetupReason
+import com.osfans.trime.ime.tv.setup.SetupRequest
+import com.osfans.trime.ime.tv.setup.TvRimeSetup
+import com.osfans.trime.ime.tv.setup.TvRimeSetupCoordinator
+import com.osfans.trime.ime.tv.setup.TvRimeSetupState
+import com.osfans.trime.ime.tv.setup.TvRimeSessionGate
+import com.osfans.trime.ime.tv.setup.TvSessionClosed
+import com.osfans.trime.ime.tv.setup.isTvDevice
 import com.osfans.trime.core.lifecycleScope
 import com.osfans.trime.core.whenReady
 import com.osfans.trime.ui.main.LogActivity
@@ -21,9 +31,10 @@ import com.osfans.trime.util.appContext
 import com.osfans.trime.util.readText
 import com.osfans.trime.util.subprocess
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import splitties.systemservices.notificationManager
@@ -47,13 +58,37 @@ import kotlin.concurrent.withLock
 object RimeDaemon {
     private val realRime by lazy { Rime() }
 
-    private val rimeImpl by lazy { object : RimeApi by realRime {} }
+    private val rimeImpl by lazy {
+        object : RimeApi by realRime {
+            // Keep the guarded operation explicit at the actual session boundary.
+            // Its callback must reach Rime's dispatcher unchanged, before JNI selection.
+            override suspend fun selectCandidateIfCurrent(idx: Int, global: Boolean, isCurrent: () -> Boolean): Boolean =
+                realRime.selectCandidateIfCurrent(idx, global, isCurrent)
+        }
+    }
 
     private val sessions = mutableMapOf<String, RimeSession>()
+    private val pendingTvSessions = mutableMapOf<String, RimeSession>()
+    private val tvSessionGates = mutableMapOf<String, TvRimeSessionGate>()
+    val isRuntimeReady get() = realRime.isReady
+    val messageFlow get() = realRime.messageFlow
+    fun isTvSessionReady(name: String): Boolean = lock.withLock { tvSessionGates[name]?.isReady == true }
+    val tvSetup: TvRimeSetup by lazy {
+        // Off Main: setup must not queue behind the first IME view being drawn.
+        TvRimeSetupCoordinator(AndroidTvRimeSetupBackend(realRime), TrimeApplication.getInstance().coroutineScope + Dispatchers.Default) { work ->
+            RimeMaintenanceMutex.withLock { work() }
+        }
+    }
+
+    suspend fun acquireTvSession(name: String): RimeSession {
+        val handle = createSession(name)
+        handle.runOnReady { }
+        return lock.withLock { sessions[name] ?: throw TvSessionClosed() }
+    }
 
     private val lock = ReentrantLock()
 
-    private fun establish(name: String) = object : RimeSession {
+    private fun establish(name: String, gate: TvRimeSessionGate? = null) = object : RimeSession {
         private inline fun <T> ensureEstablished(block: () -> T) = if (name in sessions) {
             block()
         } else {
@@ -61,18 +96,23 @@ object RimeDaemon {
         }
 
         override fun <T> run(block: suspend RimeApi.() -> T): T = ensureEstablished {
+            gate?.checkReady()
             runBlocking { block(rimeImpl) }
         }
 
         override suspend fun <T> runOnReady(block: suspend RimeApi.() -> T): T = ensureEstablished {
-            realRime.lifecycle.whenReady { block(rimeImpl) }
+            if (gate != null) {
+                gate.awaitReady()
+                gate.checkReady()
+                block(rimeImpl)
+            } else realRime.lifecycle.whenReady { block(rimeImpl) }
         }
 
         override fun runIfReady(block: suspend RimeApi.() -> Unit) {
             ensureEstablished {
-                if (realRime.isReady) {
+                if (realRime.isReady && (gate == null || gate.isReady)) {
                     realRime.lifecycleScope.launch {
-                        block(rimeImpl)
+                        if (gate == null || gate.isReady) block(rimeImpl)
                     }
                 }
             }
@@ -82,25 +122,69 @@ object RimeDaemon {
             get() = realRime.lifecycle.lifecycleScope
     }
 
-    fun createSession(name: String): RimeSession = lock.withLock {
-        if (name in sessions) {
-            return@withLock sessions.getValue(name)
+    /** TV returns a gated handle immediately; it cannot register/start a native session before setup. */
+    fun createSession(name: String, reason: SetupReason = SetupReason.ImeSession): RimeSession {
+        if (isTvDevice()) return lock.withLock {
+            sessions[name]?.let { return@withLock it }
+            pendingTvSessions[name]?.let { return@withLock it }
+            val gate = TvRimeSessionGate(tvSetup.state, TrimeApplication.getInstance().coroutineScope,
+                prepare = { tvSetup.ensureReady(SetupRequest(reason)) }, engineReady = { realRime.isReady })
+            val handle = object : RimeSession {
+                override fun <T> run(block: suspend RimeApi.() -> T): T {
+                    gate.checkReady()
+                    return runBlocking { block(rimeImpl) }
+                }
+                override suspend fun <T> runOnReady(block: suspend RimeApi.() -> T): T {
+                    gate.awaitReady()
+                    val established = RimeMaintenanceMutex.withLock { lock.withLock {
+                        gate.checkReady()
+                        if (pendingTvSessions[name] !== this) throw TvSessionClosed()
+                        sessions.getOrPut(name) { establish(name, gate) }
+                    } }
+                    return established.runOnReady(block)
+                }
+                override fun runIfReady(block: suspend RimeApi.() -> Unit) {
+                    if (gate.isReady) lifecycleScope.launch {
+                        if (gate.isReady) try { runOnReady(block) }
+                        catch (_: com.osfans.trime.ime.tv.setup.TvSessionUnavailable) { }
+                        catch (_: TvSessionClosed) { }
+                    }
+                }
+                override val lifecycleScope get() = realRime.lifecycleScope
+            }
+            pendingTvSessions[name] = handle
+            tvSessionGates[name] = gate
+            handle
         }
-        if (realRime.lifecycle.currentState == RimeLifecycle.State.STOPPED) {
-            realRime.startup()
+        return lock.withLock {
+            sessions.getOrPut(name) { establish(name) }.also {
+                TrimeApplication.getInstance().coroutineScope.launch {
+                    RimeMaintenanceMutex.withLock {
+                        if (!realRime.isReady) {
+                            withContext(Dispatchers.IO) { DataManager.syncInMaintenance() }
+                            realRime.startInMaintenance()
+                        }
+                    }
+                }
+            }
         }
-        val session = establish(name)
-        sessions[name] = session
-        return@withLock session
     }
 
-    fun destroySession(name: String): Unit = lock.withLock {
-        if (name !in sessions) {
-            return
+    fun destroySession(name: String) {
+        lock.withLock {
+            tvSessionGates.remove(name)?.close()
+            sessions.remove(name)
+            pendingTvSessions.remove(name)
         }
-        sessions -= name
-        if (sessions.isEmpty()) {
-            realRime.finalize()
+        // TV keeps the prepared engine for the process lifetime: a re-created IME service must
+        // have a usable dictionary within 2 s of the keyboard appearing. User dictionary writes
+        // already reach LevelDB's log; process death releases everything.
+        if (isTvDevice()) return
+        TrimeApplication.getInstance().coroutineScope.launch(Dispatchers.IO) {
+            RimeMaintenanceMutex.withLock {
+                val unused = lock.withLock { sessions.isEmpty() && pendingTvSessions.isEmpty() }
+                if (unused) realRime.quiesceInMaintenance()
+            }
         }
     }
 
@@ -135,23 +219,14 @@ object RimeDaemon {
     /**
      * Restart Rime instance to deploy while keep the session
      */
-    fun restartRime(fullCheck: Boolean = false) = lock.withLock {
-        val id = restartId++
-        if (!fullCheck) {
-            sendNotification(id) {
-                setSmallIcon(R.drawable.ic_baseline_sync_24)
-                setContentTitle(appContext.getString(R.string.rime_daemon))
-                setContentText(appContext.getString(R.string.restarting_rime))
-                setOngoing(true)
-                setProgress(100, 0, true)
-                setPriority(NotificationCompat.PRIORITY_HIGH)
-            }
-        }
-        realRime.finalize()
-        realRime.startup()
+    fun restartRime(fullCheck: Boolean = false) {
         TrimeApplication.getInstance().coroutineScope.launch {
-            realRime.lifecycle.whenReady {
-                notificationManager.cancel(id)
+            if (isTvDevice()) {
+                tvSetup.ensureReady(SetupRequest(SetupReason.ExplicitDeploy, skipImport = !fullCheck))
+            } else RimeMaintenanceMutex.withLock {
+                realRime.quiesceInMaintenance()
+                withContext(Dispatchers.IO) { DataManager.syncInMaintenance() }
+                realRime.startInMaintenance(fullCheck)
             }
         }
     }

@@ -14,11 +14,18 @@ def git(*args, check=True):
 
 def main():
     links = 0
+    # Current asset tree is authoritative: new nested links need no Git staging,
+    # and deleted legacy links must not be recreated from HEAD.
+    asset_root = ROOT / "app/src/main/assets"
+    indexed_links = set()
     for entry in git("ls-files", "-s").stdout.splitlines():
         mode, _, relative = entry.partition("\t")
         if not mode.startswith("120000 "):
             continue
         path = ROOT / relative
+        if path.is_relative_to(asset_root):
+            indexed_links.add(path)
+            continue
         target = git("show", f"HEAD:{relative}").stdout.strip()
         resolved = (path.parent / target).resolve()
         if not resolved.is_relative_to(ROOT) or not resolved.is_file():
@@ -44,6 +51,32 @@ def main():
                 if temporary.is_symlink():
                     temporary.unlink()
             print(f"Restored native symlink: {relative}")
+        links += 1
+    for path in sorted(set(asset_root.rglob("*")) | indexed_links):
+        if not path.exists() and not path.is_symlink():
+            continue  # Intentional working-tree deletion.
+        if path.is_dir():
+            continue
+        if path.is_symlink():
+            target = os.readlink(path)
+        elif path in indexed_links:
+            target = path.read_text(encoding="utf-8").strip()
+            if "\n" in target or not target.startswith(("../", "..\\")):
+                raise RuntimeError(f"Refusing to replace modified link stub: {path.relative_to(ROOT)}")
+        else:
+            continue
+        resolved = (path.parent / target).resolve()
+        if not resolved.is_relative_to(ROOT) or not resolved.is_file():
+            raise RuntimeError(f"Missing asset dependency: {path.relative_to(ROOT)} -> {resolved}")
+        if not path.is_symlink() or (os.name == "nt" and target != os.path.normpath(target)):
+            temporary = path.with_name(path.name + ".tv-link")
+            try:
+                os.symlink(os.path.normpath(target), temporary)
+                os.replace(temporary, path)
+            finally:
+                if temporary.is_symlink():
+                    temporary.unlink()
+            print(f"Restored native symlink: {path.relative_to(ROOT)}")
         links += 1
     if not links:
         raise RuntimeError("No pinned Rime asset links found")

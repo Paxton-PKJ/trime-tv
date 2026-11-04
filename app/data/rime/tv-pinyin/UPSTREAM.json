@@ -1,0 +1,42 @@
+{
+  "repository": "https://github.com/iDvel/rime-ice",
+  "commit": "da1fbe602e38f26db846fa10120ee64c2b0324c0",
+  "files": [
+    {
+      "path": "cn_dicts/8105.dict.yaml",
+      "sha256": "1f9a42b91dea6982baee2551981780271aeffd78876662b9c9f324e56b37b120",
+      "bytes": 115728
+    },
+    {
+      "path": "cn_dicts/base.dict.yaml",
+      "sha256": "0418d5103d8e40c8fff4b686a873ad03e9836cd0419ecae0b7e1e2526312dba0",
+      "bytes": 16602296
+    },
+    {
+      "path": "cn_dicts/ext.dict.yaml",
+      "sha256": "8e49a0294c0139e63c815cc33a2d438cc144eb7889297d30cec899a368697c06",
+      "bytes": 11922913
+    },
+    {
+      "path": "cn_dicts/tencent.dict.yaml",
+      "sha256": "352239dc875343cd49a04d7e79a9b73c5c95ad54e7fe1f8608b30c855a942904",
+      "bytes": 17340408
+    },
+    {
+      "path": "cn_dicts/others.dict.yaml",
+      "sha256": "c7475d773e619f61b88d47fa8ec789aba02aa0d1c98edaed309e53487b048b32",
+      "bytes": 17454
+    },
+    {
+      "path": "README.md",
+      "sha256": "818e752e0e4bc38eadd17fd11e4139d31379aa0193476f3885b9f40e3a95f37e",
+      "bytes": 20494
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "bytes": 35149
+    }
+  ],
+  "localChanges": "Project-written default.yaml, tv_pinyin.schema.yaml and tv_pinyin.dict.yaml; the five upstream tables, README.md and LICENSE are unmodified."
+}

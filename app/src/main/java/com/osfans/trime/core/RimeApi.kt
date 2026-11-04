@@ -48,6 +48,9 @@ interface RimeApi {
 
     suspend fun selectCandidate(idx: Int, global: Boolean): Boolean
 
+    /** Checks [isCurrent] on the native serial dispatcher immediately before selecting. */
+    suspend fun selectCandidateIfCurrent(idx: Int, global: Boolean, isCurrent: () -> Boolean): Boolean
+
     suspend fun deleteCandidate(idx: Int, global: Boolean): Boolean
 
     suspend fun changeCandidatePage(backward: Boolean): Boolean

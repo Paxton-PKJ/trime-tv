@@ -1,0 +1,4 @@
+# Preserve pinned upstream bytes even when core.autocrlf is enabled on Windows.
+cn_dicts/*.dict.yaml -text
+README.md -text
+LICENSE -text

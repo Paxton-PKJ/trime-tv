@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main
 
+import com.osfans.trime.ui.tv.isTelevision
+
 import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
@@ -60,6 +62,11 @@ class MainActivity : AppCompatActivity() {
             }
         AppCompatDelegate.setDefaultNightMode(uiMode)
         super.onCreate(savedInstanceState)
+        if (isTelevision()) {
+            startActivity(android.content.Intent(this, com.osfans.trime.ui.tv.TvEntryActivity::class.java))
+            finish()
+            return
+        }
         if (SetupActivity.shouldShowUp()) {
             startActivity<SetupActivity>()
             finish()
@@ -208,7 +215,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (viewModel.restartBackgroundSyncWork.value == true) {
+        if (!isTelevision() && viewModel.restartBackgroundSyncWork.value == true) {
             viewModel.restartBackgroundSyncWork.value = false
             BackgroundSyncWork.forceStart(this)
         }

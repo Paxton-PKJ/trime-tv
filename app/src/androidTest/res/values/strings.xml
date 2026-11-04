@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug resValue also applies to the standalone instrumentation APK. -->
+    <string name="app_name_debug" translatable="false">Trime TV Navigation Tests</string>
+</resources>
