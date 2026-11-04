@@ -48,14 +48,28 @@ jobs:
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108' 'cmake;3.31.6'
       - name: Prepare upstream patch and verify asset links
         run: python3 tools/prepare-source.py
+      - name: Verify pinned TV dictionary and minimal schema
+        run: |
+          python3 -m unittest discover -s tools/tv-lab/tests -p 'test_verify_tv_dictionary.py'
+          python3 tools/tv-lab/verify_tv_dictionary.py --root .
       - name: Build and check TV APK
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
       - name: Build independent editor probe
         run: ./gradlew -p tools/tv-lab/probe assembleDebug --console=plain
       - name: Verify package, ARMv7 and dictionary bytes
         run: |
-          apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
-          python3 tools/tv-lab/verify_apk.py "$apk" --aapt2 "$ANDROID_HOME/build-tools/36.0.0/aapt2" > app/build/tv-apk-verification.json
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          metadata = Path('app/build/outputs/apk/debug/output-metadata.json')
+          elements = json.loads(metadata.read_text(encoding='utf-8'))['elements']
+          arm = [e for e in elements if any(f.get('filterType') == 'ABI' and f.get('value') == 'armeabi-v7a' for f in e.get('filters', []))]
+          if len(arm) != 1:
+              raise SystemExit('Expected exactly one armeabi-v7a APK in output metadata')
+          apk = metadata.parent / arm[0]['outputFile']
+          with Path('app/build/tv-apk-verification.json').open('w', encoding='utf-8') as output:
+              subprocess.run([sys.executable, 'tools/tv-lab/verify_apk.py', str(apk), '--aapt2', os.environ['ANDROID_HOME'] + '/build-tools/36.0.0/aapt2'], check=True, stdout=output)
+          PY
       - uses: actions/upload-artifact@v7
         with:
           name: trime-tv-armv7-debug
