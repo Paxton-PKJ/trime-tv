@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.osfans.trime.ui.tv
 
+import com.osfans.trime.ime.tv.focus.TvLetterLayout
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Typeface
@@ -150,9 +151,9 @@ class TvSetupNavigationTest {
         val activity = instrumentation.startActivitySync(Intent(context, TvSetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as TvSetupActivity
         try {
             ready(activity, TvPageActivity.TEST_EDITOR)
-            for (height in listOf(35, 40, 45)) for (font in TvFontPreset.entries) {
+            for (layout in TvLetterLayout.entries) for (height in listOf(35, 40, 45)) for (font in TvFontPreset.entries) {
                 runMain {
-                    preferences.update(TvSettings(heightPercent = height, font = font))
+                    preferences.update(TvSettings(heightPercent = height, font = font, layout = layout))
                     val editor = activity.findViewById<EditText>(TvPageActivity.TEST_EDITOR)
                     assertNotNull("Task 6 prerequisite: verified ready/enabled/default IME", editor)
                     editor.requestFocus()
@@ -178,7 +179,7 @@ class TvSetupNavigationTest {
                     assertTrue("$height/$font: ${cell.contentDescription} must fit text", bounds.height() >= minimumTextHeight)
                     assertTrue("$height/$font: cell must fit the IME window", window.contains(bounds))
                 }
-                capture("height-$height-${font.name}")
+                capture("height-$height-${font.name}-${layout.name}")
                 key(KeyEvent.KEYCODE_BACK)
                 imeVisible(false)
             }

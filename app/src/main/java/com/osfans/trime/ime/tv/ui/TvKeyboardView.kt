@@ -1,20 +1,57 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.osfans.trime.ime.tv.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
+import android.widget.TextView
 import com.osfans.trime.ime.tv.focus.TvFocus
 import com.osfans.trime.ime.tv.focus.TvKey
 import com.osfans.trime.ime.tv.focus.TvZone
 
-internal class TvKeyView(context: Context, val focusId: TvFocus, label: String, size: Float = 22f) : AppCompatTextView(context) {
+/** Flat TV palette: solid fills, no borders or shadows except the focus ring. */
+internal object TvPalette {
+    val panel = Color.rgb(0x17, 0x19, 0x1D)
+    val letter = Color.rgb(0x2B, 0x2F, 0x36)
+    val function = Color.rgb(0x22, 0x25, 0x2B)
+    val accent = Color.rgb(0x3D, 0x8B, 0xFD)
+    val focus = Color.WHITE
+    val focusText = Color.rgb(0x10, 0x12, 0x16)
+    val text = Color.rgb(0xF2, 0xF4, 0xF7)
+    val muted = Color.rgb(0x9A, 0xA3, 0xAF)
+}
+
+internal enum class TvKeyRole { Letter, Function, Primary, Candidate }
+
+/**
+ * Plain TextView: the IME window is not an AppCompat activity, and TV keys need no tinting
+ * or emoji helpers, which are costly to build on a cold, uncompiled start.
+ * Focus is a white fill with an accent ring and bold label, so it never relies on colour alone.
+ */
+@SuppressLint("AppCompatCustomView")
+internal class TvKeyView(context: Context, val focusId: TvFocus, label: String, size: Float = 22f, role: TvKeyRole = TvKeyRole.Letter) : TextView(context) {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun fill(color: Int, ring: Int = 0) = GradientDrawable().apply {
+        cornerRadius = dp(8).toFloat()
+        setColor(color)
+        if (ring != 0) setStroke(dp(3), ring)
+    }
+    private val idle: Drawable = fill(when (role) {
+        TvKeyRole.Letter -> TvPalette.letter
+        TvKeyRole.Function -> TvPalette.function
+        TvKeyRole.Primary -> TvPalette.accent
+        TvKeyRole.Candidate -> Color.TRANSPARENT
+    })
+    private val focused: Drawable = fill(TvPalette.focus, TvPalette.accent)
+    private val idleText = if (role == TvKeyRole.Function) TvPalette.muted else TvPalette.text
+    private var selectedState: Boolean? = null
     init {
         text = label
         contentDescription = "tv:${focusId.itemId}"
@@ -28,14 +65,12 @@ internal class TvKeyView(context: Context, val focusId: TvFocus, label: String, 
         highlight(false)
     }
     fun highlight(selected: Boolean) {
+        if (selectedState == selected) return
+        selectedState = selected
         isSelected = selected
-        setTextColor(if (selected) Color.rgb(12, 24, 38) else Color.WHITE)
+        background = if (selected) focused else idle
+        setTextColor(if (selected) TvPalette.focusText else idleText)
         setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
-        background = GradientDrawable().apply {
-            cornerRadius = dp(6).toFloat()
-            setColor(if (selected) Color.rgb(156, 222, 255) else Color.rgb(43, 55, 72))
-            setStroke(dp(if (selected) 3 else 1), if (selected) Color.WHITE else Color.rgb(75, 91, 110))
-        }
     }
 }
 
@@ -44,17 +79,21 @@ class TvKeyboardView(context: Context, private val activate: (TvFocus) -> Unit) 
     var keyTextSizeSp = 22f
         set(value) { field = value; keys.forEach { it.textSize = value } }
     init { orientation = VERTICAL }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    fun render(rows: List<List<TvKey>>) {
+    /** Every key has the same width; shorter rows are centred, matching [com.osfans.trime.ime.tv.focus.TvFocusModel]. */
+    fun render(rows: List<List<TvKey>>, columns: Int = rows.maxOf { it.size }) {
         removeAllViews()
         keys.clear()
         rows.forEach { row ->
-            val strip = LinearLayout(context)
+            val strip = LinearLayout(context).apply { weightSum = columns.toFloat() }
+            val inset = (columns - row.size) / 2f
+            if (inset > 0) strip.addView(View(context), LayoutParams(0, LayoutParams.MATCH_PARENT, inset))
             row.forEach { key ->
                 val view = TvKeyView(context, TvFocus(TvZone.KEYS, key.id), key.label, keyTextSizeSp)
                 view.setOnClickListener { activate(view.focusId) }
                 keys.add(view)
-                strip.addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(3, 3, 3, 3) })
+                strip.addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
             }
             addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }

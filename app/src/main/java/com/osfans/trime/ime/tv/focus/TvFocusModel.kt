@@ -7,10 +7,15 @@ enum class TvZone { KEYS, CANDIDATES, ACTIONS }
 enum class TvDirection { LEFT, RIGHT, UP, DOWN }
 data class TvFocus(val zone: TvZone, val itemId: String)
 
-/** Pure navigation graph. Candidate down restores the key that entered the strip. */
+/**
+ * Pure navigation graph. Candidate down restores the key that entered the strip.
+ * Keys share one width ([columns] per row) and short rows are centred, so vertical moves
+ * pick the key that is visually closest, the same way the keyboard is drawn.
+ */
 class TvFocusModel {
-    var rows = TvKeyboardLayout.letters
+    var rows = TvKeyboardLayout.qwerty
         private set
+    val columns get() = rows.maxOf { it.size }
     var actions = TvKeyboardLayout.actions(true)
         private set
     var candidates = emptyList<String>()
@@ -19,9 +24,9 @@ class TvFocusModel {
         private set
     private var lastKey = focus
 
-    fun configure(symbols: Boolean, phoneAllowed: Boolean) {
-        rows = if (symbols) TvKeyboardLayout.symbols else TvKeyboardLayout.letters
-        actions = TvKeyboardLayout.actions(phoneAllowed)
+    fun configure(symbols: Boolean, phoneAllowed: Boolean, layout: TvLetterLayout = TvLetterLayout.Qwerty) {
+        rows = if (symbols) TvKeyboardLayout.symbols else TvKeyboardLayout.letters(layout)
+        actions = TvKeyboardLayout.actions(phoneAllowed, layoutSwitch = !symbols)
         if (rows.flatten().none { it.id == lastKey.itemId }) lastKey = TvFocus(TvZone.KEYS, rows[0][0].id)
         if (focus !in allFocuses()) focus = lastKey
     }
@@ -59,10 +64,10 @@ class TvFocusModel {
                 if (horizontal) {
                     focus = focus.copy(itemId = actions[(index + delta).coerceIn(actions.indices)].id)
                 } else if (direction == TvDirection.UP) {
-                    select(TvFocus(TvZone.KEYS, nearest(rows.last(), center(index, actions.size))))
+                    select(TvFocus(TvZone.KEYS, nearestKey(rows.last(), center(index, actions.size))))
                 } else {
                     // A second route to the top prevents a long return trip from the function bar.
-                    select(TvFocus(TvZone.KEYS, nearest(rows.first(), center(index, actions.size))))
+                    select(TvFocus(TvZone.KEYS, nearestKey(rows.first(), center(index, actions.size))))
                 }
             }
             TvZone.KEYS -> {
@@ -70,9 +75,9 @@ class TvFocusModel {
                 val col = rows[row].indexOfFirst { it.id == focus.itemId }
                 when {
                     horizontal -> select(focus.copy(itemId = rows[row][(col + delta).coerceIn(rows[row].indices)].id))
-                    row + delta in rows.indices -> select(focus.copy(itemId = nearest(rows[row + delta], center(col, rows[row].size))))
+                    row + delta in rows.indices -> select(focus.copy(itemId = nearestKey(rows[row + delta], keyCenter(rows[row], col))))
                     direction == TvDirection.UP && candidates.isNotEmpty() -> focus = TvFocus(TvZone.CANDIDATES, candidates.first())
-                    else -> focus = TvFocus(TvZone.ACTIONS, nearest(actions, center(col, rows[row].size)))
+                    else -> focus = TvFocus(TvZone.ACTIONS, actions[nearest(actions.size, keyCenter(rows[row], col)) { center(it, actions.size) }].id)
                 }
             }
         }
@@ -80,5 +85,8 @@ class TvFocusModel {
     }
 
     private fun center(index: Int, count: Int) = (index + 0.5) / count
-    private fun nearest(keys: List<TvKey>, x: Double) = keys.indices.minBy { abs(center(it, keys.size) - x) }.let { keys[it].id }
+    /** Horizontal centre (0..1) of a key in a centred row of equal-width keys. */
+    internal fun keyCenter(row: List<TvKey>, index: Int) = ((columns - row.size) / 2.0 + index + 0.5) / columns
+    private fun nearest(count: Int, x: Double, centerOf: (Int) -> Double) = (0 until count).minBy { abs(centerOf(it) - x) }
+    private fun nearestKey(row: List<TvKey>, x: Double) = row[nearest(row.size, x) { keyCenter(row, it) }].id
 }

@@ -19,6 +19,10 @@ class PhoneInputPanel(context: Context, toggle: () -> Unit) : LinearLayout(conte
     private val button = Button(context).apply {
         text = "手机输入"
         textSize = 18f
+        isAllCaps = false
+        setTextColor(TvPalette.text)
+        stateListAnimator = null
+        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(TvPalette.function) }
         setOnClickListener { toggle() }
     }
     private val qr = ImageView(context).apply {
@@ -28,7 +32,7 @@ class PhoneInputPanel(context: Context, toggle: () -> Unit) : LinearLayout(conte
     }
     private val status = TextView(context).apply {
         textSize = 17f
-        setTextColor(Color.WHITE)
+        setTextColor(TvPalette.text)
         setPadding(dp(16), dp(8), dp(16), dp(8))
     }
     private val details = LinearLayout(context).apply {
@@ -41,7 +45,7 @@ class PhoneInputPanel(context: Context, toggle: () -> Unit) : LinearLayout(conte
     init {
         id = generateViewId()
         orientation = VERTICAL
-        setBackgroundColor(Color.rgb(28, 35, 46))
+        setBackgroundColor(TvPalette.panel)
         addView(button, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(details, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }

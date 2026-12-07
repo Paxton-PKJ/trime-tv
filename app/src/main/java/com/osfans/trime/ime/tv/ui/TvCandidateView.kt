@@ -53,7 +53,7 @@ class TvCandidateView(context: Context, private val activate: (TvFocus) -> Unit)
         keys.clear()
         contentDescription = state.error ?: if (state.pending) "候选加载中" else "候选"
         state.line?.cells?.forEachIndexed { index, cell ->
-            val key = TvKeyView(context, TvFocus(TvZone.CANDIDATES, "candidate:${cell.candidate.globalIndex}"), cell.candidate.text, candidateTextSizeSp)
+            val key = TvKeyView(context, TvFocus(TvZone.CANDIDATES, "candidate:${cell.candidate.globalIndex}"), cell.candidate.text, candidateTextSizeSp, TvKeyRole.Candidate)
             key.setOnClickListener { activate(key.focusId) }
             keys.add(key)
             addView(key, LayoutParams(cell.cellWidthPx, LayoutParams.MATCH_PARENT).apply {

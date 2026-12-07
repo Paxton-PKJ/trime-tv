@@ -288,6 +288,12 @@ Rime 提交/组合消息保留产生它的 TV revision，避免切框后的迟�
 候选确认不触发 EditorInfo action；只有“搜索/完成/下一项”等功能键执行 action，多行字段插入换行。
 设置入口打开现有 MainActivity；35%/40%/45% 高度选项、字号、启用引导与完整 TV 设置在 M4 实现。
 
+字母有两种布局：26 键 QWERTY（默认）和 a–z 顺序（`abcdefghi / jklmnopqr / stuvwxyz`），
+两者行数相同、键 ID 相同，切换后焦点留在原字母上。功能栏“布局”键（仅字母模式显示）与 TV 设置页
+“字母布局”都写入 TV 偏好 `layout`。所有键等宽，较短的行居中；`TvFocusModel` 按同样的几何选择上下方向的最近键。
+外观为扁平风格（`TvPalette`）：纯色圆角键、无描边和阴影；字母键、功能键、主操作“完成”、候选各用一种底色，
+焦点为白底、强调色描边、粗体，不只靠颜色区分。按键是普通 `TextView`，不使用 AppCompat 包装。
+
 ```bash
 python tools/tv-lab/dpad_lab.py --serial 192.168.5.7:5555 \
   --out build/tv-lab/m3-new-run \

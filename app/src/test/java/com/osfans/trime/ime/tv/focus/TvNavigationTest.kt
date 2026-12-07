@@ -6,9 +6,9 @@ import io.kotest.core.spec.style.StringSpec
 
 class TvNavigationTest : StringSpec({
     "everyKeyAndGlobalCandidateIsReachableWithoutPageButtons" {
-        for (symbols in listOf(false, true)) for (phone in listOf(false, true)) for (count in listOf(0, 1, 5, 9)) {
+        for (layout in TvLetterLayout.entries) for (symbols in listOf(false, true)) for (phone in listOf(false, true)) for (count in listOf(0, 1, 5, 9)) {
             val model = TvFocusModel()
-            model.configure(symbols, phone)
+            model.configure(symbols, phone, layout)
             model.updateCandidates((35 until 35 + count).toList())
             val seen = mutableSetOf(model.focus)
             val queue = ArrayDeque<TvFocus>().apply { add(model.focus) }
@@ -45,6 +45,41 @@ class TvNavigationTest : StringSpec({
         assertEquals("candidate:49", model.focus.itemId)
         model.updateCandidates(emptyList())
         assertEquals("t", model.focus.itemId)
+    }
+
+    "alphabetLayoutIsAToZInReadingOrderWithTheSameKeysAsQwerty" {
+        assertEquals("abcdefghijklmnopqrstuvwxyz", TvKeyboardLayout.alphabet.flatten().joinToString("") { it.id })
+        assertEquals(TvKeyboardLayout.qwerty.flatten().map { it.id }.toSet(), TvKeyboardLayout.alphabet.flatten().map { it.id }.toSet())
+        assertEquals(TvKeyboardLayout.qwerty.size, TvKeyboardLayout.alphabet.size)
+    }
+
+    "switchingLayoutKeepsTheFocusedLetterAndTheLayoutKeyOnlyShowsForLetters" {
+        val model = TvFocusModel()
+        model.configure(false, true, TvLetterLayout.Qwerty)
+        model.select(TvFocus(TvZone.KEYS, "m"))
+        model.configure(false, true, TvLetterLayout.Alphabet)
+        assertEquals(TvFocus(TvZone.KEYS, "m"), model.focus)
+        assertTrue(model.actions.any { it.id == "layout" })
+        model.configure(true, true, TvLetterLayout.Alphabet)
+        assertFalse(model.actions.any { it.id == "layout" })
+    }
+
+    "verticalMovesFollowTheCentredRows" {
+        val model = TvFocusModel()
+        model.configure(false, false, TvLetterLayout.Qwerty)
+        model.select(TvFocus(TvZone.KEYS, "o"))
+        assertEquals("k", model.move(TvDirection.DOWN).itemId)
+        assertEquals("m", model.move(TvDirection.DOWN).itemId)
+        model.select(TvFocus(TvZone.KEYS, "q"))
+        assertEquals("a", model.move(TvDirection.DOWN).itemId)
+        assertEquals("z", model.move(TvDirection.DOWN).itemId)
+        model.configure(false, false, TvLetterLayout.Alphabet)
+        model.select(TvFocus(TvZone.KEYS, "a"))
+        assertEquals("j", model.move(TvDirection.DOWN).itemId)
+        assertEquals("s", model.move(TvDirection.DOWN).itemId)
+        model.select(TvFocus(TvZone.KEYS, "i"))
+        assertEquals("r", model.move(TvDirection.DOWN).itemId)
+        assertEquals("z", model.move(TvDirection.DOWN).itemId)
     }
 
     "confirmationAndItsReleaseNeverActivateTwice" {

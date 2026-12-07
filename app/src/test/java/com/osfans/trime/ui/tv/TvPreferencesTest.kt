@@ -4,6 +4,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.assertions.throwables.shouldThrow
 import com.osfans.trime.ui.tv.system.*
+import com.osfans.trime.ime.tv.focus.TvLetterLayout
 import java.io.File
 import java.security.MessageDigest
 
@@ -41,7 +42,7 @@ class TvPreferencesTest : StringSpec({
             }
         })
         try {
-            prefs.update(TvSettings(TvDefaultMode.Phone, 35, TvFontPreset.Large, true))
+            prefs.update(TvSettings(TvDefaultMode.Phone, 35, TvFontPreset.Large, true, TvLetterLayout.Alphabet))
             prefs.resetTvDefaults()
             prefs.settings.value shouldBe TvSettings()
             disk.containsKey("tv/candidate-count") shouldBe false
@@ -58,9 +59,14 @@ class TvPreferencesTest : StringSpec({
             override fun read() = persisted
             override fun replace(settings: Map<String, String>) { persisted = settings }
         }
-        val expected = TvSettings(TvDefaultMode.Phone, 45, TvFontPreset.Large, true)
+        val expected = TvSettings(TvDefaultMode.Phone, 45, TvFontPreset.Large, true, TvLetterLayout.Alphabet)
         PersistentTvPreferences(storage).update(expected)
         PersistentTvPreferences(storage).settings.value shouldBe expected
-        persisted.keys shouldBe setOf("mode", "height", "font", "sound")
+        persisted.keys shouldBe setOf("mode", "height", "font", "sound", "layout")
+    }
+    "letter layout defaults to QWERTY and rejects unknown stored values" {
+        TvSettings().layout shouldBe TvLetterLayout.Qwerty
+        decodeTvSettings(mapOf("layout" to "Dvorak")).layout shouldBe TvLetterLayout.Qwerty
+        decodeTvSettings(mapOf("layout" to "Alphabet")).layout shouldBe TvLetterLayout.Alphabet
     }
 })

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.osfans.trime.ime.tv.ui
 
-import android.graphics.Color
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -20,6 +19,7 @@ import com.osfans.trime.ime.tv.focus.TvDirection
 import com.osfans.trime.ime.tv.focus.TvFocus
 import com.osfans.trime.ime.tv.focus.TvFocusModel
 import com.osfans.trime.ime.tv.focus.TvKeyRouter
+import com.osfans.trime.ime.tv.focus.TvLetterLayout
 import com.osfans.trime.ime.tv.focus.TvRemoteKey
 import com.osfans.trime.ime.tv.focus.TvZone
 import com.osfans.trime.ime.tv.session.EditorPolicy
@@ -48,10 +48,11 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     private val actionKeys = mutableListOf<TvKeyView>()
     private val promptKeys = mutableListOf<TvKeyView>()
     private val heading = TextView(context).apply {
-        textSize = 22f
-        setTextColor(Color.WHITE)
+        textSize = 20f
+        setTextColor(TvPalette.muted)
         gravity = Gravity.CENTER_VERTICAL
         setSingleLine()
+        ellipsize = android.text.TextUtils.TruncateAt.END
     }
     private val keyboard = TvKeyboardView(context, ::activate)
     private val candidates = TvCandidateView(context, ::activate)
@@ -59,11 +60,15 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     val candidateController = TvCandidateController(adapter, service.lifecycleScope, ::candidateVersion)
     /** Task 5 preferences use this seam; the measured layout and request version update together. */
     fun setCandidateTextSizeSp(size: Float) { candidates.candidateTextSizeSp = size }
+    /** Function labels are words, not letters; a slightly smaller size keeps every label whole. */
+    private fun functionSp() = settings.font.keySp - 2f
     private fun applySettings(value: TvSettings) {
         val geometryChanged = settings.heightPercent != value.heightPercent || settings.font != value.font
+        val layoutChanged = settings.layout != value.layout
         settings = value
         keyboard.keyTextSizeSp = value.font.keySp.toFloat()
-        actionKeys.forEach { it.textSize = value.font.keySp.toFloat() }
+        actionKeys.forEach { it.textSize = functionSp() }
+        if (layoutChanged) rebuildKeyboard()
         setCandidateTextSizeSp(value.font.candidateSp.toFloat())
         if (geometryChanged) candidates.refreshTextMetrics()
         refreshPhoneInput()
@@ -74,7 +79,7 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     private val phone = PhoneInputPanel(context) { service.togglePhoneInput() }
     val panel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Color.rgb(20, 28, 40))
+        setBackgroundColor(TvPalette.panel)
         setPadding(dp(14), dp(6), dp(14), dp(6))
     }
 
@@ -158,18 +163,20 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     }
 
     private fun rebuildKeyboard() {
-        model.configure(symbols, EditorPolicy.allowsRemote(info))
-        keyboard.render(model.rows)
+        model.configure(symbols, EditorPolicy.allowsRemote(info), settings.layout)
+        keyboard.render(model.rows, model.columns)
         actions.removeAllViews()
         actionKeys.clear()
         model.actions.forEach { key ->
             val label = when (key.id) {
                 "language" -> if (ascii) "英文 → 中" else "中文 → 英"
-                "symbols" -> if (symbols) "ABC / 拼音" else key.label
+                "symbols" -> if (symbols) "ABC/拼音" else key.label
+                "layout" -> if (settings.layout == TvLetterLayout.Qwerty) "→ 顺序" else "→ 26 键"
                 "editor" -> TvRimeAdapter.actionLabel(info)
                 else -> key.label
             }
-            val view = TvKeyView(context, TvFocus(TvZone.ACTIONS, key.id), label, settings.font.keySp.toFloat())
+            val role = if (key.id == "editor") TvKeyRole.Primary else TvKeyRole.Function
+            val view = TvKeyView(context, TvFocus(TvZone.ACTIONS, key.id), label, functionSp(), role)
             view.setOnClickListener { activate(view.focusId) }
             actionKeys.add(view)
             actions.addView(view, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(3, 3, 3, 3) })
@@ -207,7 +214,7 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
         choices.removeAllViews()
         promptKeys.clear()
         listOf("提交当前候选", "取消拼音", "继续本地输入").forEachIndexed { index, label ->
-            val view = TvKeyView(context, TvFocus(TvZone.ACTIONS, "choice:$index"), label)
+            val view = TvKeyView(context, TvFocus(TvZone.ACTIONS, "choice:$index"), label, functionSp(), TvKeyRole.Function)
             view.setOnClickListener { promptIndex = index; choosePhoneOption() }
             promptKeys.add(view)
             choices.addView(view, LinearLayout.LayoutParams(0, dp(64), 1f).apply { setMargins(5, 5, 5, 5) })
@@ -267,6 +274,8 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
             preedit.isNotEmpty() -> "拼音：$preedit   ·   按上选择候选，返回取消拼音"
             else -> "${if (ascii) "英文" else "拼音"} · 方向移动，确认输入，返回收起"
         }
+        // Only the pinyin being typed is content; the other lines are hints.
+        heading.setTextColor(if (service.tvRimeReady && !prompt && preedit.isNotEmpty()) TvPalette.text else TvPalette.muted)
     }
 
     private fun highlight() {
@@ -300,6 +309,10 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
             TvZone.ACTIONS -> when (focus.itemId) {
                 "language" -> adapter.toggleLanguage()
                 "symbols" -> changeSymbolsMode(!symbols)
+                "layout" -> PersistentTvPreferences.get(service).let { preferences ->
+                    // Same key IDs in both layouts: the focused letter or this key stays focused.
+                    preferences.update(settings.copy(layout = if (settings.layout == TvLetterLayout.Qwerty) TvLetterLayout.Alphabet else TvLetterLayout.Qwerty))
+                }
                 "backspace" -> adapter.backspace()
                 "space" -> adapter.typeAscii(' '.code)
                 "editor" -> adapter.editorAction()
