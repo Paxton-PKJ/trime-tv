@@ -353,6 +353,7 @@ class Rime :
         )
         startupRime(sharedDataDir, userDataDir, BuildConfig.BUILD_VERSION_NAME, fullCheck && !tv,
             prebuilt, prebuilt?.takeIf { tv }, tv)
+        if (tv) setRimeOption("soft_cursor", false)
     }
 
     private fun processKeyInner(value: Int, modifiers: Int, isVirtual: Boolean): Boolean {

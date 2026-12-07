@@ -16,7 +16,14 @@ interface TvCandidateSource {
     suspend fun select(globalIndex: Int, request: CandidateRequest): Boolean
 }
 enum class CandidateMove { Left, Right, Down }
-data class CandidateUiState(val line: CandidateLine?, val selectedGlobalIndex: Int?, val pending: Boolean, val error: String?)
+data class CandidateUiState(
+    val line: CandidateLine?,
+    val selectedGlobalIndex: Int?,
+    val pending: Boolean,
+    val error: String?,
+    val hasPreviousPage: Boolean = false,
+    val hasNextPage: Boolean = false,
+)
 interface TvCandidates {
     val state: StateFlow<CandidateUiState>
     fun updateLayout(availablePx: Int, paddingPx: Int, gapPx: Int, layoutRevision: Long)
@@ -117,9 +124,9 @@ class TvCandidateController(
         } else if (direction == CandidateMove.Left && selected > line.start) {
             mutableState.value = before.copy(selectedGlobalIndex = selected - 1)
         } else if (direction == CandidateMove.Right) {
-            load { request -> forward(line.endExclusive, request).let { it to it?.start } }
+            load { request -> forward(line.endExclusive, request).let { it to it?.line?.start } }
         } else if (line.start > 0) {
-            load { request -> previous(line.start, request).let { it to it?.endExclusive?.minus(1) } }
+            load { request -> previous(line.start, request).let { it to it?.line?.endExclusive?.minus(1) } }
         }
     }
 
@@ -147,18 +154,27 @@ class TvCandidateController(
         }
     }
 
-    private fun load(block: suspend (CandidateRequest) -> Pair<CandidateLine?, Int?>) {
+    private data class PageResult(val line: CandidateLine, val hasNextPage: Boolean)
+
+    private fun load(block: suspend (CandidateRequest) -> Pair<PageResult?, Int?>) {
         val before = state.value
         val request = CandidateRequest(version, ++requestId)
         mutableState.value = before.copy(pending = true, error = null)
         work = scope.launch {
             try {
-                val (line, selected) = block(request)
+                val (page, selected) = block(request)
                 if (isCurrent(request)) {
-                    if (line != null) {
-                        boundaries[line.start] = line.endExclusive
+                    if (page != null) {
+                        boundaries[page.line.start] = page.line.endExclusive
                         while (boundaries.size > 64) boundaries.remove(boundaries.keys.first())
-                        mutableState.value = CandidateUiState(line, selected, false, null)
+                        mutableState.value = CandidateUiState(
+                            page.line,
+                            selected,
+                            false,
+                            null,
+                            hasPreviousPage = page.line.start > 0,
+                            hasNextPage = page.hasNextPage,
+                        )
                     } else mutableState.value = before.copy(pending = false, error = null)
                 }
             } catch (cancelled: CancellationException) { throw cancelled
@@ -187,7 +203,7 @@ class TvCandidateController(
         return items
     }
 
-    private suspend fun forward(start: Int, request: CandidateRequest): CandidateLine? {
+    private suspend fun forward(start: Int, request: CandidateRequest): PageResult? {
         val items = mutableListOf<MeasuredCandidate>()
         var next = start
         var used = 0L
@@ -197,20 +213,24 @@ class TvCandidateController(
             for (item in batch) {
                 val cost = CandidateLinePager.width(item, padding) + if (items.isEmpty()) 0 else gap.toLong()
                 items.add(item) // Keep one item beyond the line to establish its boundary.
-                if (items.size > 1 && used + cost > available) return CandidateLinePager.pack(start, available, items, padding, gap)
+                if (items.size > 1 && used + cost > available) {
+                    return CandidateLinePager.pack(start, available, items, padding, gap)?.let { PageResult(it, hasNextPage = true) }
+                }
                 used += cost
                 next = item.globalIndex + 1
                 if (used >= available) {
                     // A full line needs only one lookahead; do not enumerate the remainder.
-                    if (batch.last().globalIndex == item.globalIndex && cache[next] == null) fetch(next, 1, request)
-                    return CandidateLinePager.pack(start, available, items, padding, gap)
+                    val hasNext = batch.last().globalIndex > item.globalIndex ||
+                        cache[next] != null ||
+                        fetch(next, 1, request).isNotEmpty()
+                    return CandidateLinePager.pack(start, available, items, padding, gap)?.let { PageResult(it, hasNext) }
                 }
             }
         }
-        return CandidateLinePager.pack(start, available, items, padding, gap)
+        return CandidateLinePager.pack(start, available, items, padding, gap)?.let { PageResult(it, hasNextPage = false) }
     }
 
-    private suspend fun previous(end: Int, request: CandidateRequest): CandidateLine? {
+    private suspend fun previous(end: Int, request: CandidateRequest): PageResult? {
         val known = boundaries.entries.lastOrNull { it.value == end }?.key
         if (known != null) return forward(known, request)
         val reversed = mutableListOf<MeasuredCandidate>()
@@ -225,13 +245,18 @@ class TvCandidateController(
                 val cost = CandidateLinePager.width(item, padding) + if (reversed.isEmpty()) 0 else gap.toLong()
                 if (reversed.isNotEmpty() && used + cost > available) {
                     return CandidateLinePager.packPrevious(end, available, reversed.asReversed(), padding, gap)
+                        ?.let { PageResult(it, hasNextPage = true) }
                 }
                 reversed.add(item)
                 used += cost
-                if (used >= available) return CandidateLinePager.packPrevious(end, available, reversed.asReversed(), padding, gap)
+                if (used >= available) {
+                    return CandidateLinePager.packPrevious(end, available, reversed.asReversed(), padding, gap)
+                        ?.let { PageResult(it, hasNextPage = true) }
+                }
             }
             right = left
         }
         return CandidateLinePager.packPrevious(end, available, reversed.asReversed(), padding, gap)
+            ?.let { PageResult(it, hasNextPage = true) }
     }
 }

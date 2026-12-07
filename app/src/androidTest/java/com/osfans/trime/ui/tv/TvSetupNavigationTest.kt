@@ -165,19 +165,32 @@ class TvSetupNavigationTest {
                 val root = automation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.root
                 assertNotNull("IME window must be visible for $height/$font", root)
                 val letters = mutableListOf<AccessibilityNodeInfo>()
+                val numbers = mutableListOf<AccessibilityNodeInfo>()
+                val flanks = mutableListOf<AccessibilityNodeInfo>()
+                val expectedFlanks = setOf(
+                    "tv:phone", "tv:language", "tv:symbols", "tv:settings",
+                    "tv:backspace", "tv:space", "tv:cursor_left", "tv:cursor_right", "tv:editor",
+                )
                 fun visit(node: AccessibilityNodeInfo) {
-                    if (node.contentDescription?.toString()?.matches(Regex("tv:[a-z]")) == true) letters.add(node)
+                    val desc = node.contentDescription?.toString()
+                    when {
+                        desc?.matches(Regex("tv:[a-z]")) == true -> letters.add(node)
+                        desc?.matches(Regex("tv:[0-9]")) == true -> numbers.add(node)
+                        desc in expectedFlanks -> flanks.add(node)
+                    }
                     for (index in 0 until node.childCount) node.getChild(index)?.let(::visit)
                 }
                 visit(root!!)
                 assertEquals("All alphabet cells must remain visible for $height/$font", 26, letters.size)
+                assertEquals("All number cells must remain visible for $height/$font", 10, numbers.size)
+                assertEquals("All flank cells must remain visible for $height/$font", expectedFlanks, flanks.mapNotNull { it.contentDescription?.toString() }.toSet())
                 val window = Rect().also(root::getBoundsInScreen)
                 val paint = TextPaint().apply { textSize = font.keySp * context.resources.displayMetrics.scaledDensity }
                 val minimumTextHeight = kotlin.math.ceil((paint.descent() - paint.ascent()).toDouble()).toInt()
-                letters.forEach { cell ->
+                (letters + numbers + flanks).forEach { cell ->
                     val bounds = Rect().also(cell::getBoundsInScreen)
                     assertTrue("$height/$font: ${cell.contentDescription} must fit text", bounds.height() >= minimumTextHeight)
-                    assertTrue("$height/$font: cell must fit the IME window", window.contains(bounds))
+                    assertTrue("$height/$font: ${cell.contentDescription} must fit the IME window", window.contains(bounds))
                 }
                 capture("height-$height-${font.name}-${layout.name}")
                 key(KeyEvent.KEYCODE_BACK)

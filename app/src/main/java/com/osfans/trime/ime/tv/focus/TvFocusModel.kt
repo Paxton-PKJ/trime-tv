@@ -8,15 +8,19 @@ enum class TvDirection { LEFT, RIGHT, UP, DOWN }
 data class TvFocus(val zone: TvZone, val itemId: String)
 
 /**
- * Pure navigation graph. Candidate down restores the key that entered the strip.
+ * Pure 2D navigation graph. Candidate down restores the key that entered the strip.
  * Keys share one width ([columns] per row) and short rows are centred, so vertical moves
- * pick the key that is visually closest, the same way the keyboard is drawn.
+ * pick the key that is visually closest, while row edges enter the aligned left/right flanks.
  */
 class TvFocusModel {
     var rows = TvKeyboardLayout.qwerty
         private set
     val columns get() = rows.maxOf { it.size }
-    var actions = TvKeyboardLayout.actions(true)
+    var leftFlank = TvKeyboardLayout.leftFlank(true)
+        private set
+    var rightFlank = TvKeyboardLayout.rightFlank
+        private set
+    var actions = leftFlank.flatten() + rightFlank.flatten()
         private set
     var candidates = emptyList<String>()
         private set
@@ -26,8 +30,12 @@ class TvFocusModel {
 
     fun configure(symbols: Boolean, phoneAllowed: Boolean, layout: TvLetterLayout = TvLetterLayout.Qwerty) {
         rows = if (symbols) TvKeyboardLayout.symbols else TvKeyboardLayout.letters(layout)
-        actions = TvKeyboardLayout.actions(phoneAllowed, layoutSwitch = !symbols)
-        if (rows.flatten().none { it.id == lastKey.itemId }) lastKey = TvFocus(TvZone.KEYS, rows[0][0].id)
+        leftFlank = TvKeyboardLayout.leftFlank(phoneAllowed)
+        rightFlank = TvKeyboardLayout.rightFlank
+        actions = leftFlank.flatten() + rightFlank.flatten()
+        if (rows.flatten().none { it.id == lastKey.itemId }) {
+            lastKey = TvFocus(TvZone.KEYS, if (symbols) rows[0][0].id else rows[1][0].id)
+        }
         if (focus !in allFocuses()) focus = lastKey
     }
 
@@ -59,32 +67,60 @@ class TvFocusModel {
                     focus = focus.copy(itemId = candidates[(candidates.indexOf(focus.itemId) + delta).coerceIn(candidates.indices)])
                 } else if (direction == TvDirection.DOWN) restoreKey()
             }
-            TvZone.ACTIONS -> {
-                val index = actions.indexOfFirst { it.id == focus.itemId }
-                if (horizontal) {
-                    focus = focus.copy(itemId = actions[(index + delta).coerceIn(actions.indices)].id)
-                } else if (direction == TvDirection.UP) {
-                    select(TvFocus(TvZone.KEYS, nearestKey(rows.last(), center(index, actions.size))))
-                } else {
-                    // A second route to the top prevents a long return trip from the function bar.
-                    select(TvFocus(TvZone.KEYS, nearestKey(rows.first(), center(index, actions.size))))
-                }
-            }
+            TvZone.ACTIONS -> moveInFlank(direction, horizontal, delta)
             TvZone.KEYS -> {
                 val row = rows.indexOfFirst { keys -> keys.any { it.id == focus.itemId } }
                 val col = rows[row].indexOfFirst { it.id == focus.itemId }
                 when {
-                    horizontal -> select(focus.copy(itemId = rows[row][(col + delta).coerceIn(rows[row].indices)].id))
+                    direction == TvDirection.LEFT && col == 0 -> {
+                        val target = leftFlank[nearestRow(leftFlank.size, center(row, rows.size))]
+                        focus = TvFocus(TvZone.ACTIONS, target.last().id)
+                    }
+                    direction == TvDirection.RIGHT && col == rows[row].lastIndex -> {
+                        val target = rightFlank[nearestRow(rightFlank.size, center(row, rows.size))]
+                        focus = TvFocus(TvZone.ACTIONS, target.first().id)
+                    }
+                    horizontal -> select(focus.copy(itemId = rows[row][col + delta].id))
                     row + delta in rows.indices -> select(focus.copy(itemId = nearestKey(rows[row + delta], keyCenter(rows[row], col))))
                     direction == TvDirection.UP && candidates.isNotEmpty() -> focus = TvFocus(TvZone.CANDIDATES, candidates.first())
-                    else -> focus = TvFocus(TvZone.ACTIONS, actions[nearest(actions.size, keyCenter(rows[row], col)) { center(it, actions.size) }].id)
                 }
             }
         }
         return focus
     }
 
+    private fun moveInFlank(direction: TvDirection, horizontal: Boolean, delta: Int) {
+        val leftRow = leftFlank.indexOfFirst { row -> row.any { it.id == focus.itemId } }
+        val isLeft = leftRow >= 0
+        val flank = if (isLeft) leftFlank else rightFlank
+        val row = if (isLeft) leftRow else rightFlank.indexOfFirst { r -> r.any { it.id == focus.itemId } }
+        val col = flank[row].indexOfFirst { it.id == focus.itemId }
+        when {
+            horizontal && col + delta in flank[row].indices -> {
+                focus = focus.copy(itemId = flank[row][col + delta].id)
+            }
+            direction == TvDirection.RIGHT && isLeft -> {
+                val targetRow = rows[nearestRow(rows.size, center(row, flank.size))]
+                select(TvFocus(TvZone.KEYS, targetRow.first().id))
+            }
+            direction == TvDirection.LEFT && !isLeft -> {
+                val targetRow = rows[nearestRow(rows.size, center(row, flank.size))]
+                select(TvFocus(TvZone.KEYS, targetRow.last().id))
+            }
+            !horizontal && row + delta in flank.indices -> {
+                val targetRow = flank[row + delta]
+                val x = center(col, flank[row].size)
+                val targetCol = nearest(targetRow.size, x) { center(it, targetRow.size) }
+                focus = TvFocus(TvZone.ACTIONS, targetRow[targetCol].id)
+            }
+            direction == TvDirection.UP && row == 0 && candidates.isNotEmpty() -> {
+                focus = TvFocus(TvZone.CANDIDATES, candidates.first())
+            }
+        }
+    }
+
     private fun center(index: Int, count: Int) = (index + 0.5) / count
+    private fun nearestRow(count: Int, y: Double) = nearest(count, y) { center(it, count) }
     /** Horizontal centre (0..1) of a key in a centred row of equal-width keys. */
     internal fun keyCenter(row: List<TvKey>, index: Int) = ((columns - row.size) / 2.0 + index + 0.5) / columns
     private fun nearest(count: Int, x: Double, centerOf: (Int) -> Double) = (0 until count).minBy { abs(centerOf(it) - x) }

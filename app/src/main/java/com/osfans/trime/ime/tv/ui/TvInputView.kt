@@ -18,8 +18,8 @@ import com.osfans.trime.ime.tv.candidates.TvCandidateController
 import com.osfans.trime.ime.tv.focus.TvDirection
 import com.osfans.trime.ime.tv.focus.TvFocus
 import com.osfans.trime.ime.tv.focus.TvFocusModel
+import com.osfans.trime.ime.tv.focus.TvKey
 import com.osfans.trime.ime.tv.focus.TvKeyRouter
-import com.osfans.trime.ime.tv.focus.TvLetterLayout
 import com.osfans.trime.ime.tv.focus.TvRemoteKey
 import com.osfans.trime.ime.tv.focus.TvZone
 import com.osfans.trime.ime.tv.session.EditorPolicy
@@ -34,7 +34,6 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     private val adapter = TvRimeAdapter(service)
     private val model = TvFocusModel()
     private var symbols = false
-    private var cursor = false
     private var prompt = false
     private var promptIndex = 0
     @Volatile private var layoutRevision = 0L
@@ -43,6 +42,7 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     private var settings = PersistentTvPreferences.get(service).settings.value
     private var ascii = false
     private var preedit = ""
+    private var preeditCursorPos = 0
     private var hasEngineCandidates = false
     private var info: EditorInfo? = null
     private val actionKeys = mutableListOf<TvKeyView>()
@@ -74,7 +74,9 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
         refreshPhoneInput()
     }
     fun invalidateCandidates() { candidateController.invalidate(candidateVersion()) }
-    private val actions = LinearLayout(context)
+    private val leftFlank = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val rightFlank = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val mainBody = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     private val choices = LinearLayout(context).apply { visibility = GONE }
     private val phone = PhoneInputPanel(context) { service.togglePhoneInput() }
     val panel = LinearLayout(context).apply {
@@ -93,10 +95,12 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
             candidateController.updateLayout(available, padding, gap, layoutRevision)
             if (service.tvRimeReady && hasEngineCandidates && candidateController.state.value.line == null) candidateController.refresh()
         }
+        mainBody.addView(leftFlank, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 2f))
+        mainBody.addView(keyboard, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 10f))
+        mainBody.addView(rightFlank, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 2f))
         panel.addView(heading, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         panel.addView(candidates, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        panel.addView(keyboard, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 3f))
-        panel.addView(actions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        panel.addView(mainBody, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 4f))
         panel.addView(choices, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         panel.addView(phone, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.40).toInt(), Gravity.BOTTOM))
@@ -142,15 +146,15 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
         symbols = editor.inputType and android.text.InputType.TYPE_MASK_CLASS in setOf(
             android.text.InputType.TYPE_CLASS_NUMBER, android.text.InputType.TYPE_CLASS_PHONE, android.text.InputType.TYPE_CLASS_DATETIME,
         )
-        cursor = false
         prompt = false
         invalidateCandidates()
         preedit = ""
+        preeditCursorPos = 0
         hasEngineCandidates = false
         model.updateCandidates(emptyList())
         candidates.render(candidateController.state.value)
         rebuildKeyboard()
-        model.select(TvFocus(TvZone.KEYS, model.rows[0][0].id))
+        model.select(TvFocus(TvZone.KEYS, if (symbols) model.rows[0][0].id else model.rows[1][0].id))
         refreshPhoneInput()
         highlight()
     }
@@ -158,29 +162,46 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     fun finishInput() {
         router.suspendPresses()
         prompt = false
-        cursor = false
         invalidateCandidates()
+    }
+
+    private fun createActionKey(key: TvKey): TvKeyView {
+        val label = when (key.id) {
+            "language" -> if (ascii) "英文→中" else "中文→英"
+            "symbols" -> if (symbols) "ABC/拼音" else key.label
+            "editor" -> TvRimeAdapter.actionLabel(info)
+            else -> key.label
+        }
+        val role = if (key.id == "editor") TvKeyRole.Primary else TvKeyRole.Function
+        return TvKeyView(context, TvFocus(TvZone.ACTIONS, key.id), label, functionSp(), role).apply {
+            setOnClickListener { activate(focusId) }
+            actionKeys.add(this)
+        }
+    }
+
+    private fun renderFlank(container: LinearLayout, flankRows: List<List<TvKey>>) {
+        flankRows.forEach { row ->
+            val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            row.forEach { key ->
+                strip.addView(
+                    createActionKey(key),
+                    LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
+                    },
+                )
+            }
+            container.addView(strip, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
     }
 
     private fun rebuildKeyboard() {
         model.configure(symbols, EditorPolicy.allowsRemote(info), settings.layout)
         keyboard.render(model.rows, model.columns)
-        actions.removeAllViews()
+        leftFlank.removeAllViews()
+        rightFlank.removeAllViews()
         actionKeys.clear()
-        model.actions.forEach { key ->
-            val label = when (key.id) {
-                "language" -> if (ascii) "英文 → 中" else "中文 → 英"
-                "symbols" -> if (symbols) "ABC/拼音" else key.label
-                "layout" -> if (settings.layout == TvLetterLayout.Qwerty) "→ 顺序" else "→ 26 键"
-                "editor" -> TvRimeAdapter.actionLabel(info)
-                else -> key.label
-            }
-            val role = if (key.id == "editor") TvKeyRole.Primary else TvKeyRole.Function
-            val view = TvKeyView(context, TvFocus(TvZone.ACTIONS, key.id), label, functionSp(), role)
-            view.setOnClickListener { activate(view.focusId) }
-            actionKeys.add(view)
-            actions.addView(view, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(3, 3, 3, 3) })
-        }
+        renderFlank(leftFlank, model.leftFlank)
+        renderFlank(rightFlank, model.rightFlank)
         highlight()
     }
 
@@ -201,9 +222,8 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
         }
         phone.render(service.phoneInputState, EditorPolicy.allowsRemote(info))
         phone.visibility = if (active) VISIBLE else GONE
-        keyboard.visibility = if (active || prompt) GONE else VISIBLE
+        mainBody.visibility = if (active || prompt) GONE else VISIBLE
         candidates.visibility = if (active || prompt) GONE else VISIBLE
-        actions.visibility = if (active || prompt) GONE else VISIBLE
         choices.visibility = if (prompt && !active) VISIBLE else GONE
         updateHeading()
     }
@@ -235,8 +255,10 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
         when (message) {
             is RimeMessage.CompositionMessage -> {
                 val next = message.data.preedit.orEmpty()
-                if (next != preedit) service.invalidateTvCandidates()
+                val nextCursor = codePointsToUtf8Bytes(next, message.data.cursorPos)
+                if (next != preedit || nextCursor != preeditCursorPos) service.invalidateTvCandidates()
                 preedit = next
+                preeditCursorPos = nextCursor
             }
             is RimeMessage.SchemaMessage -> {
                 service.invalidateTvCandidates()
@@ -269,9 +291,8 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
             }
             service.phoneInputState != null -> "手机输入 · 按返回或确认结束连接"
             prompt -> "当前拼音：$preedit   ·   切换前请选择"
-            cursor -> "移动光标：按左右移动，按返回或确认退出"
             candidateController.state.value.error != null -> "候选加载失败 · 按左右重试"
-            preedit.isNotEmpty() -> "拼音：$preedit   ·   按上选择候选，返回取消拼音"
+            preedit.isNotEmpty() -> "拼音：${formatPreeditWithCursor(preedit, preeditCursorPos)}   ·   按上选择候选，返回取消拼音"
             else -> "${if (ascii) "英文" else "拼音"} · 方向移动，确认输入，返回收起"
         }
         // Only the pinyin being typed is content; the other lines are hints.
@@ -297,7 +318,8 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
         when (focus.zone) {
             TvZone.KEYS -> {
                 val text = model.rows.flatten().first { it.id == focus.itemId }.text!!
-                if (symbols) adapter.insertLiteral(text) else adapter.typeAscii(text[0].code)
+                if (symbols || (text.length == 1 && text[0] in '0'..'9')) adapter.insertLiteral(text)
+                else adapter.typeAscii(text[0].code)
             }
             TvZone.CANDIDATES -> {
                 candidateController.selectGlobalIndex(focus.itemId.substringAfter(':').toInt())
@@ -309,14 +331,11 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
             TvZone.ACTIONS -> when (focus.itemId) {
                 "language" -> adapter.toggleLanguage()
                 "symbols" -> changeSymbolsMode(!symbols)
-                "layout" -> PersistentTvPreferences.get(service).let { preferences ->
-                    // Same key IDs in both layouts: the focused letter or this key stays focused.
-                    preferences.update(settings.copy(layout = if (settings.layout == TvLetterLayout.Qwerty) TvLetterLayout.Alphabet else TvLetterLayout.Qwerty))
-                }
                 "backspace" -> adapter.backspace()
                 "space" -> adapter.typeAscii(' '.code)
                 "editor" -> adapter.editorAction()
-                "cursor" -> { cursor = true; updateHeading() }
+                "cursor_left" -> adapter.moveCursor(false)
+                "cursor_right" -> adapter.moveCursor(true)
                 "phone" -> service.prepareTvPhoneInput()
                 "settings" -> {
                     service.endTvInputForSettings()
@@ -330,7 +349,8 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     fun onRemoteKey(key: TvRemoteKey, event: KeyEvent): Boolean {
         val result = if (event.action == KeyEvent.ACTION_UP) router.up(key) else router.down(
             key, event.eventTime, event.repeatCount, service.isInputViewShown,
-            repeatActivation = !prompt && !cursor && service.phoneInputState == null && model.focus.itemId == "backspace",
+            repeatActivation = !prompt && service.phoneInputState == null &&
+                model.focus.zone == TvZone.ACTIONS && model.focus.itemId in setOf("backspace", "cursor_left", "cursor_right"),
         )
         if (!result.activate || event.isCanceled) return result.consumed
         if (service.phoneInputState != null) {
@@ -346,15 +366,6 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
                 else -> Unit
             }
             highlight()
-            return true
-        }
-        if (cursor) {
-            when (key) {
-                TvRemoteKey.BACK, TvRemoteKey.CONFIRM -> { cursor = false; updateHeading() }
-                TvRemoteKey.LEFT -> adapter.moveCursor(false)
-                TvRemoteKey.RIGHT -> adapter.moveCursor(true)
-                else -> Unit
-            }
             return true
         }
         if (service.tvRimeReady && candidateController.state.value.error != null && candidateController.state.value.line == null &&
@@ -389,6 +400,62 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     }
 
     companion object {
+        internal fun codePointsToUtf8Bytes(text: String, cursorCodePoints: Int): Int {
+            if (cursorCodePoints <= 0 || text.isEmpty()) return 0
+            var bytes = 0
+            var codePoints = 0
+            var index = 0
+            while (index < text.length && codePoints < cursorCodePoints) {
+                val codePoint = text.codePointAt(index)
+                bytes += when {
+                    codePoint <= 0x7F -> 1
+                    codePoint <= 0x7FF -> 2
+                    codePoint <= 0xFFFF -> 3
+                    else -> 4
+                }
+                codePoints++
+                index += Character.charCount(codePoint)
+            }
+            return bytes
+        }
+
+        fun formatPreeditWithCursor(preedit: String, cursorUtf8Bytes: Int): String {
+            if (preedit.isEmpty()) return ""
+            val clean = StringBuilder(preedit.length)
+            var rawBytes = 0
+            var cleanCursorIndex = 0
+            var placed = false
+            var index = 0
+            while (index < preedit.length) {
+                val codePoint = preedit.codePointAt(index)
+                val charCount = Character.charCount(codePoint)
+                val cpBytes = when {
+                    codePoint <= 0x7F -> 1
+                    codePoint <= 0x7FF -> 2
+                    codePoint <= 0xFFFF -> 3
+                    else -> 4
+                }
+                if (codePoint == 0x2038) {
+                    if (!placed && rawBytes >= cursorUtf8Bytes) {
+                        cleanCursorIndex = clean.length
+                        placed = true
+                    }
+                    rawBytes += cpBytes
+                    index += charCount
+                    continue
+                }
+                if (!placed && rawBytes + cpBytes > cursorUtf8Bytes) {
+                    cleanCursorIndex = clean.length
+                    placed = true
+                }
+                clean.appendCodePoint(codePoint)
+                rawBytes += cpBytes
+                index += charCount
+            }
+            if (!placed) cleanCursorIndex = clean.length
+            return clean.substring(0, cleanCursorIndex) + "▏" + clean.substring(cleanCursorIndex)
+        }
+
         fun remoteKey(code: Int): TvRemoteKey? = when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT -> TvRemoteKey.LEFT
             KeyEvent.KEYCODE_DPAD_RIGHT -> TvRemoteKey.RIGHT

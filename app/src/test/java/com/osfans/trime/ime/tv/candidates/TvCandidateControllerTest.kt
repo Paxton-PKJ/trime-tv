@@ -207,4 +207,69 @@ class TvCandidateControllerTest : StringSpec({
         assertEquals(0, controller.cachedTextBytes)
         scope.cancel()
     }
+    "page indicators track first, middle, exact-fit and last pages without extra fetches" {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var version = CandidateVersion(1, 1, 1)
+        // Item width 30 + 2*4 padding = 38; 2 items + 4 gap = 80 exact fit.
+        val source = CandidateSource().apply { total = 2 }
+        val controller = TvCandidateController(source, scope) { version }
+        controller.updateLayout(80, 4, 4, 1)
+        controller.refresh()
+        assertFalse(controller.state.value.hasPreviousPage)
+        assertFalse(controller.state.value.hasNextPage)
+        assertEquals(listOf(0 to 32, 2 to 1), source.reads)
+
+        // With 5 items: page 0 (0..2), middle page 1 (2..4), partial last page 2 (4..5).
+        source.reads.clear()
+        source.total = 5
+        version = CandidateVersion(1, 2, 1)
+        controller.invalidate(version)
+        controller.refresh()
+        assertFalse(controller.state.value.hasPreviousPage)
+        assertTrue(controller.state.value.hasNextPage)
+        assertEquals(listOf(0 to 32), source.reads)
+
+        controller.move(CandidateMove.Right) // item 1
+        assertFalse(controller.state.value.hasPreviousPage)
+        assertTrue(controller.state.value.hasNextPage)
+
+        controller.move(CandidateMove.Right) // page 1: 2..4
+        assertEquals(2, controller.state.value.line!!.start)
+        assertTrue(controller.state.value.hasPreviousPage)
+        assertTrue(controller.state.value.hasNextPage)
+        assertEquals(listOf(0 to 32), source.reads)
+
+        controller.move(CandidateMove.Right) // item 3
+        controller.move(CandidateMove.Right) // page 2: 4..5 (last partial page)
+        assertEquals(4, controller.state.value.line!!.start)
+        assertTrue(controller.state.value.hasPreviousPage)
+        assertFalse(controller.state.value.hasNextPage)
+
+        controller.move(CandidateMove.Left) // back to cached page 1 (2..4)
+        assertEquals(2, controller.state.value.line!!.start)
+        assertTrue(controller.state.value.hasPreviousPage)
+        assertTrue(controller.state.value.hasNextPage)
+        assertEquals(listOf(0 to 32, 5 to 32), source.reads)
+
+        controller.move(CandidateMove.Left) // item 2 -> left to cached page 0 (0..2)
+        controller.move(CandidateMove.Left)
+        assertEquals(0, controller.state.value.line!!.start)
+        assertFalse(controller.state.value.hasPreviousPage)
+        assertTrue(controller.state.value.hasNextPage)
+        assertEquals(listOf(0 to 32, 5 to 32), source.reads)
+
+        // Exact-fit page with uncached previous navigation from deep start.
+        source.reads.clear()
+        source.total = 100
+        version = CandidateVersion(1, 3, 1)
+        controller.invalidate(version)
+        controller.refresh(50)
+        assertTrue(controller.state.value.hasPreviousPage)
+        assertTrue(controller.state.value.hasNextPage)
+        controller.move(CandidateMove.Left)
+        assertEquals(48, controller.state.value.line!!.start)
+        assertTrue(controller.state.value.hasPreviousPage)
+        assertTrue(controller.state.value.hasNextPage)
+        scope.cancel()
+    }
 })

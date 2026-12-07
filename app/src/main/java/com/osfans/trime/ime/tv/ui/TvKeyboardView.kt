@@ -15,11 +15,13 @@ import android.widget.TextView
 import com.osfans.trime.ime.tv.focus.TvFocus
 import com.osfans.trime.ime.tv.focus.TvKey
 import com.osfans.trime.ime.tv.focus.TvZone
+import kotlin.math.roundToInt
 
 /** Flat TV palette: solid fills, no borders or shadows except the focus ring. */
 internal object TvPalette {
     val panel = Color.rgb(0x17, 0x19, 0x1D)
     val letter = Color.rgb(0x2B, 0x2F, 0x36)
+    val number = Color.rgb(0x23, 0x27, 0x2F)
     val function = Color.rgb(0x22, 0x25, 0x2B)
     val accent = Color.rgb(0x3D, 0x8B, 0xFD)
     val focus = Color.WHITE
@@ -28,7 +30,7 @@ internal object TvPalette {
     val muted = Color.rgb(0x9A, 0xA3, 0xAF)
 }
 
-internal enum class TvKeyRole { Letter, Function, Primary, Candidate }
+internal enum class TvKeyRole { Letter, Number, Function, Primary, Candidate }
 
 /**
  * Plain TextView: the IME window is not an AppCompat activity, and TV keys need no tinting
@@ -38,13 +40,15 @@ internal enum class TvKeyRole { Letter, Function, Primary, Candidate }
 @SuppressLint("AppCompatCustomView")
 internal class TvKeyView(context: Context, val focusId: TvFocus, label: String, size: Float = 22f, role: TvKeyRole = TvKeyRole.Letter) : TextView(context) {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun focusStrokePx() = (1.5f * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
     private fun fill(color: Int, ring: Int = 0) = GradientDrawable().apply {
         cornerRadius = dp(8).toFloat()
         setColor(color)
-        if (ring != 0) setStroke(dp(3), ring)
+        if (ring != 0) setStroke(focusStrokePx(), ring)
     }
     private val idle: Drawable = fill(when (role) {
         TvKeyRole.Letter -> TvPalette.letter
+        TvKeyRole.Number -> TvPalette.number
         TvKeyRole.Function -> TvPalette.function
         TvKeyRole.Primary -> TvPalette.accent
         TvKeyRole.Candidate -> Color.TRANSPARENT
@@ -60,7 +64,8 @@ internal class TvKeyView(context: Context, val focusId: TvFocus, label: String, 
         setSingleLine()
         includeFontPadding = false
         ellipsize = TextUtils.TruncateAt.END
-        setPadding(dp(6), 0, dp(6), 0)
+        val horizontalPadding = dp(if (role == TvKeyRole.Candidate) 10 else 6)
+        setPadding(horizontalPadding, 0, horizontalPadding, 0)
         isFocusable = false // The pure focus graph owns navigation; Android must not move the host editor.
         highlight(false)
     }
@@ -90,7 +95,8 @@ class TvKeyboardView(context: Context, private val activate: (TvFocus) -> Unit) 
             val inset = (columns - row.size) / 2f
             if (inset > 0) strip.addView(View(context), LayoutParams(0, LayoutParams.MATCH_PARENT, inset))
             row.forEach { key ->
-                val view = TvKeyView(context, TvFocus(TvZone.KEYS, key.id), key.label, keyTextSizeSp)
+                val role = if (key.id.length == 1 && key.id[0] in '0'..'9') TvKeyRole.Number else TvKeyRole.Letter
+                val view = TvKeyView(context, TvFocus(TvZone.KEYS, key.id), key.label, keyTextSizeSp, role)
                 view.setOnClickListener { activate(view.focusId) }
                 keys.add(view)
                 strip.addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })

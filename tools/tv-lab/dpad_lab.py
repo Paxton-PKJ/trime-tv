@@ -65,43 +65,91 @@ class DpadLab(Lab):
         current = next((key for key, node in nodes.items() if node["selected"]), None)
         if current is None:
             raise AssertionError("TV keyboard has no selected key")
-        action_ids = {"language", "symbols", "backspace", "space", "editor", "cursor", "phone", "settings"}
-        candidates = [key for key in nodes if key.startswith("candidate:") or key in {"previous", "next"}]
+        left_ids = {"phone", "language", "symbols", "settings"}
+        right_ids = {"backspace", "space", "cursor_left", "cursor_right", "editor"}
+        action_ids = left_ids | right_ids
+        candidates = [key for key in nodes if key.startswith("candidate:")]
         # Accessibility may omit offscreen candidates. Navigation is only attempted to visible targets.
         candidates.sort(key=lambda k: self.center(nodes[k])[0])
-        actions = sorted((key for key in nodes if key in action_ids), key=lambda k: self.center(nodes[k])[0])
-        letters = [key for key in nodes if key not in actions and key not in candidates and not key.startswith("choice:")]
-        rows = []
-        for y in sorted({self.center(nodes[key])[1] for key in letters}):
-            rows.append(sorted((key for key in letters if self.center(nodes[key])[1] == y), key=lambda k: self.center(nodes[k])[0]))
+        letters = [key for key in nodes if key not in action_ids and key not in candidates and not key.startswith("choice:")]
+
+        def group_rows(keys):
+            grouped = []
+            for key in sorted(keys, key=lambda k: self.center(nodes[k])[1]):
+                y = self.center(nodes[key])[1]
+                if not grouped or abs(self.center(nodes[grouped[-1][0]])[1] - y) > 4:
+                    grouped.append([key])
+                else:
+                    grouped[-1].append(key)
+            for row in grouped:
+                row.sort(key=lambda k: self.center(nodes[k])[0])
+            return grouped
+
+        rows = group_rows(letters)
+        left_rows = group_rows([k for k in nodes if k in left_ids])
+        right_rows = group_rows([k for k in nodes if k in right_ids])
         if current in letters:
             self.last_key = current
-        def nearest(row, key):
-            x = self.center(nodes[key])[0]
-            return min(row, key=lambda k: abs(self.center(nodes[k])[0] - x))
+
+        def row_center(index, count):
+            return (index + 0.5) / count
+
+        def nearest_row(target_rows, y_norm):
+            return min(range(len(target_rows)), key=lambda i: abs(row_center(i, len(target_rows)) - y_norm))
+
+        columns = max(len(r) for r in rows)
+
+        def key_center(row, index):
+            return ((columns - len(row)) / 2.0 + index + 0.5) / columns
+
+        def nearest(target_row, source_row, key):
+            x = key_center(source_row, source_row.index(key))
+            return min(target_row, key=lambda k: abs(key_center(target_row, target_row.index(k)) - x))
+
         def move(key, last, direction):
             horizontal = direction in {"LEFT", "RIGHT"}
             delta = -1 if direction in {"LEFT", "UP"} else 1
             if key in candidates:
                 if horizontal:
-                    return candidates[max(0, min(len(candidates)-1, candidates.index(key)+delta))], last
+                    return candidates[max(0, min(len(candidates) - 1, candidates.index(key) + delta))], last
                 return (last if direction == "DOWN" else key), last
-            if key in actions:
-                if horizontal:
-                    return actions[max(0, min(len(actions)-1, actions.index(key)+delta))], last
-                new = nearest(rows[-1] if direction == "UP" else rows[0], key)
-                return new, new
+            if key in action_ids:
+                is_left = key in left_ids
+                flank = left_rows if is_left else right_rows
+                r = next(i for i, row in enumerate(flank) if key in row)
+                c = flank[r].index(key)
+                if horizontal and 0 <= c + delta < len(flank[r]):
+                    return flank[r][c + delta], last
+                if direction == "RIGHT" and is_left:
+                    new = rows[nearest_row(rows, row_center(r, len(flank)))][0]
+                    return new, new
+                if direction == "LEFT" and not is_left:
+                    new = rows[nearest_row(rows, row_center(r, len(flank)))][-1]
+                    return new, new
+                if not horizontal and 0 <= r + delta < len(flank):
+                    target_row = flank[r + delta]
+                    x_norm = (c + 0.5) / len(flank[r])
+                    new = min(target_row, key=lambda k: abs((target_row.index(k) + 0.5) / len(target_row) - x_norm))
+                    return new, last
+                if direction == "UP" and r == 0 and candidates:
+                    return candidates[0], last
+                return key, last
             row_index = next(i for i, row in enumerate(rows) if key in row)
             row = rows[row_index]
+            col = row.index(key)
+            if direction == "LEFT" and col == 0:
+                return left_rows[nearest_row(left_rows, row_center(row_index, len(rows)))][-1], last
+            if direction == "RIGHT" and col == len(row) - 1:
+                return right_rows[nearest_row(right_rows, row_center(row_index, len(rows)))][0], last
             if horizontal:
-                new = row[max(0, min(len(row)-1, row.index(key)+delta))]
+                new = row[col + delta]
                 return new, new
             if 0 <= row_index + delta < len(rows):
-                new = nearest(rows[row_index + delta], key)
+                new = nearest(rows[row_index + delta], row, key)
                 return new, new
             if direction == "UP" and candidates:
-                return "candidate:0", last
-            return nearest(actions, key), last
+                return candidates[0], last
+            return key, last
         queue = deque([(current, self.last_key, [])])
         seen = set()
         path = None
@@ -163,9 +211,8 @@ class DpadLab(Lab):
         self.activate("language")
         for char in "abc":
             self.activate(char)
-        self.activate("symbols")
         for char in "123":
-            self.activate(f"symbol:{char}")
+            self.activate(char)
         self.check("English and numeric input", self.text() == "你abc123", actual=self.text())
         self.activate("editor", long=True)
         self.check("explicit search happens once", sum(e["event"] == "editorAction" and e["value"] == "3" for e in self.events()) == 1)
@@ -178,10 +225,10 @@ class DpadLab(Lab):
         self.check("back closes symbols panel", "q" in self.keys())
         if self.keys()["language"]["text"].startswith("中文"):
             self.activate("language")
-        self.activate("cursor")
-        self.press("LEFT", "BACK")
+        self.activate("cursor_left")
         self.activate("x")
-        self.check("cursor mode moves editor separately", self.text() == "你abc123x!")
+        self.check("cursor button moves editor directly", self.text() == "你abc123x!")
+        self.activate("cursor_right")
 
     def complete(self):
         self.save("result.json", {"completed": True, "passed": True, "scenario": self.args.scenario,
@@ -252,25 +299,22 @@ class DpadLab(Lab):
             self.activate("n")
             self.press("BACK")
             self.check("back cancels composition before hiding", "q" in self.keys() and not any(k.startswith("candidate:") for k in self.keys()))
-            # Candidate pagination: navigate the actual menu, including scroll into view.
+            # Candidate pagination: pressing RIGHT at the end of the line advances automatically.
             self.activate("n")
             self.focus("candidate:0")
-            for _ in range(12):
-                keys = self.keys()
-                if keys.get("next", {}).get("selected"):
-                    break
-                self.press("RIGHT")
-            self.check("next-page reachable", self.keys().get("next", {}).get("selected", False))
             first_page = self.keys()["candidate:0"]["text"]
-            self.press("CENTER")
+            for _ in range(40):
+                self.press("RIGHT")
+                keys = self.keys()
+                if "candidate:0" not in keys:
+                    break
             second_page = self.keys()
-            self.check("page change focuses first candidate", second_page.get("candidate:0", {}).get("selected", False) and
-                       second_page["candidate:0"]["text"] != first_page and "previous" in second_page)
+            second_selected = next((k for k, n in second_page.items() if k.startswith("candidate:") and n.get("selected")), None)
+            self.check("page change focuses next page candidate", "candidate:0" not in second_page and second_selected is not None)
             self.capture("candidate-page-two")
-            self.press("LEFT", "CENTER")
+            self.press("LEFT")
             previous_page = self.keys()
-            self.check("previous-page focuses first candidate", previous_page.get("candidate:0", {}).get("selected", False) and
-                       previous_page["candidate:0"]["text"] == first_page and "previous" not in previous_page)
+            self.check("previous page returns to first page", previous_page.get("candidate:0", {}).get("text") == first_page)
             self.press("BACK", "BACK")
             self.check("second back hides keyboard", not self.keys())
             before_direction = len(self.events())

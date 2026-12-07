@@ -98,11 +98,24 @@ class TvRimeAdapter(private val service: TrimeInputMethodService) : TvCandidateS
         }
     }
     fun moveCursor(right: Boolean) = mutate {
-        if (statusCached.isComposing) processKey(if (right) RimeKeyMapping.RimeKey_Right else RimeKeyMapping.RimeKey_Left)
-        else service.sendDownUpKeyEvent(if (right) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+        if (statusCached.isComposing) {
+            if (right) {
+                val cleanPreedit = compositionCached.preedit.orEmpty().replace("\u2038", "")
+                val cleanCodePoints = cleanPreedit.codePointCount(0, cleanPreedit.length)
+                if (compositionCached.cursorPos < cleanCodePoints) processKey(RIME_KEY_KP_RIGHT)
+            } else {
+                if (compositionCached.cursorPos > 0) processKey(RIME_KEY_KP_LEFT)
+            }
+        } else {
+            service.sendDownUpKeyEvent(if (right) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+        }
     }
 
     companion object {
+        // X11 XK_KP_Left / XK_KP_Right keysyms (librime navigator binds these to LeftByChar / RightByChar).
+        private const val RIME_KEY_KP_LEFT = 0xff96
+        private const val RIME_KEY_KP_RIGHT = 0xff98
+
         private fun actionId(info: EditorInfo): Int? {
             if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0 ||
                 (info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
