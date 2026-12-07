@@ -20,6 +20,7 @@ class DpadLab(Lab):
         super().__init__(args)
         self.helper = f"/data/local/tmp/trime-tv-m3-{int(time.time())}.apk"
         self.last_key = "q"
+        self.anchor_x = None
         self.results = []
         self.http = build_opener(ProxyHandler({}))
 
@@ -97,74 +98,105 @@ class DpadLab(Lab):
         def nearest_row(target_rows, y_norm):
             return min(range(len(target_rows)), key=lambda i: abs(row_center(i, len(target_rows)) - y_norm))
 
-        columns = max(len(r) for r in rows)
+        def key_width(row, key):
+            if key == "caps":
+                return (10.0 - (len(row) - 1)) / 2.0
+            return 1.0
+
+        columns = max(sum(key_width(r, k) for k in r) for r in rows)
 
         def key_center(row, index):
-            return ((columns - len(row)) / 2.0 + index + 0.5) / columns
+            widths = [key_width(row, k) for k in row]
+            left_inset = 0.0 if row and row[0] == "caps" else (columns - sum(widths)) / 2.0
+            return (left_inset + sum(widths[:index]) + widths[index] / 2.0) / columns
 
-        def nearest(target_row, source_row, key):
-            x = key_center(source_row, source_row.index(key))
+        def nearest_at_x(target_row, x):
             return min(target_row, key=lambda k: abs(key_center(target_row, target_row.index(k)) - x))
 
-        def move(key, last, direction):
+        if current in letters:
+            r_cur, c_cur = next((ri, r.index(current)) for ri, r in enumerate(rows) if current in r)
+            if self.anchor_x is None or nearest_at_x(rows[r_cur], self.anchor_x) != current:
+                self.anchor_x = key_center(rows[r_cur], c_cur)
+        elif self.anchor_x is None:
+            last_pos = next(((ri, r.index(self.last_key)) for ri, r in enumerate(rows) if self.last_key in r), None)
+            self.anchor_x = key_center(rows[last_pos[0]], last_pos[1]) if last_pos is not None else 0.05
+
+        def move(key, last, anchor, direction):
             horizontal = direction in {"LEFT", "RIGHT"}
             delta = -1 if direction in {"LEFT", "UP"} else 1
             if key in candidates:
                 if horizontal:
-                    return candidates[max(0, min(len(candidates) - 1, candidates.index(key) + delta))], last
-                return (last if direction == "DOWN" else key), last
+                    return candidates[max(0, min(len(candidates) - 1, candidates.index(key) + delta))], last, anchor
+                if direction == "DOWN":
+                    last_pos = next(((ri, r.index(last)) for ri, r in enumerate(rows) if last in r), None)
+                    if last_pos is not None:
+                        last_row, last_col = last_pos
+                        new_anchor = anchor if nearest_at_x(rows[last_row], anchor) == last else key_center(rows[last_row], last_col)
+                    else:
+                        new_anchor = anchor
+                    return last, last, new_anchor
+                return key, last, anchor
             if key in action_ids:
                 is_left = key in left_ids
                 flank = left_rows if is_left else right_rows
                 r = next(i for i, row in enumerate(flank) if key in row)
                 c = flank[r].index(key)
                 if horizontal and 0 <= c + delta < len(flank[r]):
-                    return flank[r][c + delta], last
+                    return flank[r][c + delta], last, anchor
                 if direction == "RIGHT" and is_left:
-                    new = rows[nearest_row(rows, row_center(r, len(flank)))][0]
-                    return new, new
+                    target_row = rows[nearest_row(rows, row_center(r, len(flank)))]
+                    new = target_row[0]
+                    return new, (last if new == "caps" else new), key_center(target_row, 0)
                 if direction == "LEFT" and not is_left:
-                    new = rows[nearest_row(rows, row_center(r, len(flank)))][-1]
-                    return new, new
+                    target_row = rows[nearest_row(rows, row_center(r, len(flank)))]
+                    new = target_row[-1]
+                    return new, (last if new == "caps" else new), key_center(target_row, len(target_row) - 1)
+                if direction == "LEFT" and is_left:
+                    return right_rows[nearest_row(right_rows, row_center(r, len(flank)))][-1], last, anchor
+                if direction == "RIGHT" and not is_left:
+                    return left_rows[nearest_row(left_rows, row_center(r, len(flank)))][0], last, anchor
                 if not horizontal and 0 <= r + delta < len(flank):
                     target_row = flank[r + delta]
                     x_norm = (c + 0.5) / len(flank[r])
                     new = min(target_row, key=lambda k: abs((target_row.index(k) + 0.5) / len(target_row) - x_norm))
-                    return new, last
+                    return new, last, anchor
                 if direction == "UP" and r == 0 and candidates:
-                    return candidates[0], last
-                return key, last
+                    return candidates[0], last, anchor
+                return key, last, anchor
             row_index = next(i for i, row in enumerate(rows) if key in row)
             row = rows[row_index]
             col = row.index(key)
             if direction == "LEFT" and col == 0:
-                return left_rows[nearest_row(left_rows, row_center(row_index, len(rows)))][-1], last
+                return left_rows[nearest_row(left_rows, row_center(row_index, len(rows)))][-1], last, anchor
             if direction == "RIGHT" and col == len(row) - 1:
-                return right_rows[nearest_row(right_rows, row_center(row_index, len(rows)))][0], last
+                return right_rows[nearest_row(right_rows, row_center(row_index, len(rows)))][0], last, anchor
             if horizontal:
-                new = row[col + delta]
-                return new, new
+                new_col = col + delta
+                new = row[new_col]
+                return new, (last if new == "caps" else new), key_center(row, new_col)
             if 0 <= row_index + delta < len(rows):
-                new = nearest(rows[row_index + delta], row, key)
-                return new, new
+                new = nearest_at_x(rows[row_index + delta], anchor)
+                return new, (last if new == "caps" else new), anchor
             if direction == "UP" and candidates:
-                return candidates[0], last
-            return key, last
-        queue = deque([(current, self.last_key, [])])
+                return candidates[0], last, anchor
+            return key, last, anchor
+        queue = deque([(current, self.last_key, self.anchor_x, [])])
         seen = set()
         path = None
         while queue:
-            key, last, route = queue.popleft()
+            key, last, anchor, route = queue.popleft()
             if key == target:
                 path = route
                 self.last_key = last
+                self.anchor_x = anchor
                 break
-            if (key, last) in seen:
+            state = (key, last, round(anchor, 6))
+            if state in seen:
                 continue
-            seen.add((key, last))
+            seen.add(state)
             for direction in ("UP", "DOWN", "LEFT", "RIGHT"):
-                new, remembered = move(key, last, direction)
-                queue.append((new, remembered, route + [direction]))
+                new, remembered, next_anchor = move(key, last, anchor, direction)
+                queue.append((new, remembered, next_anchor, route + [direction]))
         if path is None:
             raise AssertionError(f"No DPAD route from {current} to {target}")
         self.press(*path)
@@ -184,6 +216,18 @@ class DpadLab(Lab):
     def text(self, field="A"):
         return next((e["value"] for e in reversed(self.events()) if e["event"] == "text" and e["field"] == field), "")
 
+    def wait_until(self, predicate, timeout=3.0, interval=0.2):
+        deadline = time.monotonic() + timeout
+        while True:
+            value = predicate()
+            if value or time.monotonic() >= deadline:
+                return value
+            time.sleep(interval)
+
+    def wait_text(self, expected, field="A", timeout=3.0):
+        self.wait_until(lambda: self.text(field) == expected, timeout=timeout)
+        return self.text(field)
+
     def check(self, name, condition, **evidence):
         self.results.append({"name": name, "passed": bool(condition), **evidence})
         self.save("result.json", {"completed": False, "passed": False, "source": "ADB DPAD only", "checks": self.results})
@@ -196,6 +240,7 @@ class DpadLab(Lab):
         self.adb("shell", "am", "start", "--activity-single-top", "-n", f"{PROBE}/.MainActivity", "--es", "op", op, "--es", "field", field)
         time.sleep(.7)
         self.last_key = "q"
+        self.anchor_x = None
 
     def core_input(self):
         for char in "nihao":
@@ -205,29 +250,53 @@ class DpadLab(Lab):
         chosen = next((key for key, node in keys.items() if key.startswith("candidate:") and node["text"] == "你好"), None)
         self.check("nihao has 你好 candidate", chosen is not None)
         self.activate(chosen, long=True)
-        self.check("long confirm commits candidate once without search", self.text() == "你好" and not any(e["event"] == "editorAction" for e in self.events()), actual=self.text())
+        actual = self.wait_text("你好")
+        self.check("long confirm commits candidate once without search", actual == "你好" and not any(e["event"] == "editorAction" for e in self.events()), actual=actual)
         self.activate("backspace")
-        self.check("backspace deletes one code point", self.text() == "你")
+        self.check("backspace deletes one code point", self.wait_text("你") == "你")
+        self.check("chinese language button label", self.keys()["language"]["text"] == "中文")
+        self.focus("language")
+        self.press("LEFT")
+        self.check("left flank wraps to right flank cursor_right", self.keys().get("cursor_right", {}).get("selected"))
+        self.press("RIGHT")
+        self.check("right flank wraps back to language", self.keys().get("language", {}).get("selected"))
+        keys = self.keys()
+        expected_bottom = "z" if self.center(keys["q"])[1] < self.center(keys["a"])[1] else "s"
+        self.focus("1")
+        self.press("DOWN", "DOWN", "DOWN")
+        self.check(f"sticky vertical rail reaches {expected_bottom} from 1", self.keys().get(expected_bottom, {}).get("selected"))
+        self.press("UP", "UP", "UP")
+        self.check("sticky vertical rail returns from bottom to 1", self.keys().get("1", {}).get("selected"))
         self.activate("language")
+        self.check("english language button label", self.keys()["language"]["text"] == "英文")
+        self.check("caps defaults to lowercase in English mode", self.keys().get("caps", {}).get("text") == "小写")
         for char in "abc":
             self.activate(char)
         for char in "123":
             self.activate(char)
-        self.check("English and numeric input", self.text() == "你abc123", actual=self.text())
+        actual = self.wait_text("你abc123")
+        self.check("English and numeric input", actual == "你abc123", actual=actual)
+        self.activate("caps")
+        self.check("caps switches labels to uppercase", self.keys().get("caps", {}).get("text") == "大写" and self.keys().get("a", {}).get("text") == "A")
+        self.activate("a")
+        self.activate("b")
+        actual = self.wait_text("你abc123AB")
+        self.check("uppercase English input", actual == "你abc123AB", actual=actual)
+        self.activate("caps")
         self.activate("editor", long=True)
-        self.check("explicit search happens once", sum(e["event"] == "editorAction" and e["value"] == "3" for e in self.events()) == 1)
+        self.check("explicit search happens once", self.wait_until(lambda: sum(e["event"] == "editorAction" and e["value"] == "3" for e in self.events()) == 1))
         # The host moves to B after SEARCH; explicitly return to A for the remaining checks.
         self.control("A")
         self.activate("symbols")
         self.activate("symbol:!")
-        self.check("symbol input", self.text() == "你abc123!")
+        self.check("symbol input", self.wait_text("你abc123AB!") == "你abc123AB!")
         self.press("BACK")
         self.check("back closes symbols panel", "q" in self.keys())
-        if self.keys()["language"]["text"].startswith("中文"):
+        if self.keys()["language"]["text"] == "中文":
             self.activate("language")
         self.activate("cursor_left")
         self.activate("x")
-        self.check("cursor button moves editor directly", self.text() == "你abc123x!")
+        self.check("cursor button moves editor directly", self.wait_text("你abc123ABx!") == "你abc123ABx!")
         self.activate("cursor_right")
 
     def complete(self):
@@ -282,7 +351,7 @@ class DpadLab(Lab):
             self.check("LAN pair from TV remote entry", code == 200)
             command = RemoteLab.command(client, 1, text="手机")
             code, ack = RemoteLab.request(self, origin, "/api/command", client["clientToken"], command)
-            self.check("LAN submission after cancelling local composition", code == 200 and ack.get("status") == "COMMITTED" and self.text().count("手机") == 1)
+            self.check("LAN submission after cancelling local composition", code == 200 and ack.get("status") == "COMMITTED" and self.wait_until(lambda: self.text().count("手机") == 1))
             self.press("BACK")
             self.check("back closes phone and restores keyboard", "q" in self.keys())
             code, _ = RemoteLab.request(self, origin, "/api/command", client["clientToken"], RemoteLab.command(client, 2, text="SHOULD_NOT_APPEAR"))
@@ -293,8 +362,8 @@ class DpadLab(Lab):
             self.activate("phone")
             self.press("CENTER")
             self.check("submit composition opens phone without losing candidate",
-                       any("等待手机连接" in n["text"] for n in self.nodes()) and
-                       len(self.text()) == len(before_commit_choice) + len(candidate))
+                       self.wait_until(lambda: any("等待手机连接" in n["text"] for n in self.nodes()) and
+                                       len(self.text()) == len(before_commit_choice) + len(candidate)))
             self.press("BACK")
             self.activate("n")
             self.press("BACK")
@@ -325,15 +394,16 @@ class DpadLab(Lab):
             self.activate("a")
             self.activate("editor")
             self.activate("b")
-            self.check("multiline action inserts newline", self.text("B") == "a\nb", actual=self.text("B"))
+            actual_b = self.wait_text("a\nb", field="B")
+            self.check("multiline action inserts newline", actual_b == "a\nb", actual=actual_b)
             self.control("P")
             self.check("password has no phone entry", "phone" not in self.keys())
             self.activate("a")
-            self.check("password local ASCII", self.text("P") == "a")
+            self.check("password local ASCII", self.wait_text("a", field="P") == "a")
             self.capture("password-local")
             self.control("A")
             self.activate("settings")
-            self.check("settings entry opens app", self.args.package in self.adb("shell", "dumpsys", "activity", "activities").split("mResumedActivity:")[-1].splitlines()[0])
+            self.check("settings entry opens app", self.wait_until(lambda: self.args.package in self.adb("shell", "dumpsys", "activity", "activities").split("mResumedActivity:")[-1].splitlines()[0]))
             self.save("probe-events.json", self.events())
             self.complete()
         except Exception as error:

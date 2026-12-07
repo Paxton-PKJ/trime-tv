@@ -41,6 +41,7 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     private var preferencesCollector: Job? = null
     private var settings = PersistentTvPreferences.get(service).settings.value
     private var ascii = false
+    private var caps = false
     private var preedit = ""
     private var preeditCursorPos = 0
     private var hasEngineCandidates = false
@@ -147,6 +148,7 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
             android.text.InputType.TYPE_CLASS_NUMBER, android.text.InputType.TYPE_CLASS_PHONE, android.text.InputType.TYPE_CLASS_DATETIME,
         )
         prompt = false
+        caps = false
         invalidateCandidates()
         preedit = ""
         preeditCursorPos = 0
@@ -162,12 +164,13 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     fun finishInput() {
         router.suspendPresses()
         prompt = false
+        caps = false
         invalidateCandidates()
     }
 
     private fun createActionKey(key: TvKey): TvKeyView {
         val label = when (key.id) {
-            "language" -> if (ascii) "英文→中" else "中文→英"
+            "language" -> if (ascii) "英文" else "中文"
             "symbols" -> if (symbols) "ABC/拼音" else key.label
             "editor" -> TvRimeAdapter.actionLabel(info)
             else -> key.label
@@ -195,8 +198,14 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     }
 
     private fun rebuildKeyboard() {
-        model.configure(symbols, EditorPolicy.allowsRemote(info), settings.layout)
-        keyboard.render(model.rows, model.columns)
+        model.configure(
+            symbols,
+            EditorPolicy.allowsRemote(info),
+            settings.layout,
+            capsEnabled = ascii && !symbols,
+            capsActive = caps,
+        )
+        keyboard.render(model.rows, model.columns, capsActive = caps)
         leftFlank.removeAllViews()
         rightFlank.removeAllViews()
         actionKeys.clear()
@@ -265,10 +274,20 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
                 if (hasEngineCandidates) candidateController.refresh()
             }
             is RimeMessage.CommitTextMessage -> if (!message.data.text.isNullOrEmpty()) service.invalidateTvCandidates()
+            is RimeMessage.OptionMessage -> {
+                if (message.data.option == "ascii_mode" && ascii != message.data.value) {
+                    service.invalidateTvCandidates()
+                    ascii = message.data.value
+                    if (!ascii) caps = false
+                    rebuildKeyboard()
+                    if (hasEngineCandidates) candidateController.refresh()
+                }
+            }
             is RimeMessage.StatusMessage -> {
                 if (ascii != message.data.isAsciiMode) {
                     service.invalidateTvCandidates()
                     ascii = message.data.isAsciiMode
+                    if (!ascii) caps = false
                     rebuildKeyboard()
                     if (hasEngineCandidates) candidateController.refresh()
                 }
@@ -293,14 +312,14 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
             prompt -> "当前拼音：$preedit   ·   切换前请选择"
             candidateController.state.value.error != null -> "候选加载失败 · 按左右重试"
             preedit.isNotEmpty() -> "拼音：${formatPreeditWithCursor(preedit, preeditCursorPos)}   ·   按上选择候选，返回取消拼音"
-            else -> "${if (ascii) "英文" else "拼音"} · 方向移动，确认输入，返回收起"
+            else -> "方向移动，确认输入，返回收起"
         }
         // Only the pinyin being typed is content; the other lines are hints.
         heading.setTextColor(if (service.tvRimeReady && !prompt && preedit.isNotEmpty()) TvPalette.text else TvPalette.muted)
     }
 
     private fun highlight() {
-        keyboard.highlight(model.focus)
+        keyboard.highlight(model.focus, model.verticalPreviewKeys())
         candidates.highlight(model.focus)
         actionKeys.forEach { it.highlight(it.focusId == model.focus) }
         promptKeys.forEachIndexed { index, key -> key.highlight(index == promptIndex) }
@@ -314,12 +333,20 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
         }
         if (!service.tvRimeReady || !service.isInputViewShown || service.phoneInputState != null) return
         if (settings.sound) playSoundEffect(android.view.SoundEffectConstants.CLICK)
-        model.select(focus)
+        if (focus != model.focus) model.select(focus)
         when (focus.zone) {
             TvZone.KEYS -> {
-                val text = model.rows.flatten().first { it.id == focus.itemId }.text!!
-                if (symbols || (text.length == 1 && text[0] in '0'..'9')) adapter.insertLiteral(text)
-                else adapter.typeAscii(text[0].code)
+                if (focus.itemId == "caps") {
+                    caps = !caps
+                    rebuildKeyboard()
+                } else {
+                    val text = model.rows.flatten().first { it.id == focus.itemId }.text!!
+                    when {
+                        symbols || (text.length == 1 && text[0] in '0'..'9') -> adapter.insertLiteral(text)
+                        ascii -> adapter.insertLiteral(if (caps) text.uppercase() else text)
+                        else -> adapter.typeAscii(text[0].code)
+                    }
+                }
             }
             TvZone.CANDIDATES -> {
                 candidateController.selectGlobalIndex(focus.itemId.substringAfter(':').toInt())
@@ -360,8 +387,8 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
         if (prompt) {
             when (key) {
                 TvRemoteKey.BACK -> { prompt = false; refreshPhoneInput() }
-                TvRemoteKey.LEFT -> promptIndex = (promptIndex - 1).coerceAtLeast(0)
-                TvRemoteKey.RIGHT -> promptIndex = (promptIndex + 1).coerceAtMost(2)
+                TvRemoteKey.LEFT -> promptIndex = (promptIndex + 2) % 3
+                TvRemoteKey.RIGHT -> promptIndex = (promptIndex + 1) % 3
                 TvRemoteKey.CONFIRM -> choosePhoneOption()
                 else -> Unit
             }

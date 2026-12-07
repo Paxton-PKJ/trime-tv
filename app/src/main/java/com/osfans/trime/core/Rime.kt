@@ -465,7 +465,7 @@ class Rime :
     }
 
     private fun showAsciiSwitchTips(status: StatusProto) {
-        if (!showAsciiSwitchTips) return
+        if (!showAsciiSwitchTips || isTvDevice()) return
         val tipsText = asciiTipsText(status)
         if (tipsText.isEmpty()) return
 

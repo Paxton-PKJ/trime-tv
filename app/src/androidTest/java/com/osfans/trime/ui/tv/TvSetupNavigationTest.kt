@@ -184,6 +184,15 @@ class TvSetupNavigationTest {
                 assertEquals("All alphabet cells must remain visible for $height/$font", 26, letters.size)
                 assertEquals("All number cells must remain visible for $height/$font", 10, numbers.size)
                 assertEquals("All flank cells must remain visible for $height/$font", expectedFlanks, flanks.mapNotNull { it.contentDescription?.toString() }.toSet())
+                val flankById = flanks.associateBy { it.contentDescription?.toString() }
+                assertEquals("中文", flankById["tv:language"]?.text?.toString())
+                val backspaceBounds = Rect().also { flankById["tv:backspace"]!!.getBoundsInScreen(it) }
+                val cursorLeftBounds = Rect().also { flankById["tv:cursor_left"]!!.getBoundsInScreen(it) }
+                val spaceBounds = Rect().also { flankById["tv:space"]!!.getBoundsInScreen(it) }
+                val editorBounds = Rect().also { flankById["tv:editor"]!!.getBoundsInScreen(it) }
+                assertTrue("cursor pair must sit directly below backspace", backspaceBounds.bottom <= cursorLeftBounds.top)
+                assertTrue("space must sit below cursor pair", cursorLeftBounds.bottom <= spaceBounds.top)
+                assertTrue("editor must sit below space", spaceBounds.bottom <= editorBounds.top)
                 val window = Rect().also(root::getBoundsInScreen)
                 val paint = TextPaint().apply { textSize = font.keySp * context.resources.displayMetrics.scaledDensity }
                 val minimumTextHeight = kotlin.math.ceil((paint.descent() - paint.ascent()).toDouble()).toInt()
