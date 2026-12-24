@@ -45,8 +45,8 @@ android {
         minSdk = 21
         targetSdk = 36
         testInstrumentationRunner = "com.osfans.trime.ui.tv.TvSetupTestRunner"
-        versionCode = 20260901
-        versionName = "3.3.12-tv-m3"
+        versionCode = 20261224
+        versionName = "0.1.0-beta.1"
 
         multiDexEnabled = true
         buildConfigField("String", "BUILDER", "\"${project.builder}\"")
