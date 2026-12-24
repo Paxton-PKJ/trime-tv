@@ -88,9 +88,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
             android:theme="@style/Theme.DialogTheme"
             android:windowSoftInputMode="stateAlwaysVisible|adjustPan" />
 
-        <activity android:name=".ui.tv.TvEntryActivity" android:exported="true" />
-        <activity android:name=".ui.tv.TvSetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ui.tv.TvSettingsActivity" android:exported="false" />
+        <activity
+            android:name=".ui.tv.TvEntryActivity"
+            android:exported="true"
+            android:theme="@style/Theme.TrimeTv" />
+        <activity
+            android:name=".ui.tv.TvSetupActivity"
+            android:exported="false"
+            android:theme="@style/Theme.TrimeTv"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.tv.TvSettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.TrimeTv" />
 
         <!-- Using an activity alias to disable/enable the app icon in the launcher -->
         <activity-alias
