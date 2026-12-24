@@ -17,3 +17,8 @@
 旧 cc370… / a8d794… 包的四导航方法及六空候选高度/字体组合是历史证据；该主包随后证实 RimeDaemon guarded 方法转发缺失、确认抛 AbstractMethodError，已经失效，仅留取证。当前 r2 显式修复转发并完成非增量干净构建，真实代理34个方法、class及DEX均核对通过；主/test完整SHA见 [验收记录](2026-10-27-m4.md#r2显式委托修复干净构建与实际输入通过)。r2基本中文确认通过15 checks（candidate0实际selected、单次确认commit1/action0、PID不变）；候选前后两行连续及返回边界通过16 checks；多行/密码通过15 checks，密码无phone节点且不截图；Ready导航smoke为1 test/0 failures。其余三个导航方法和六空候选布局未在r2重跑，旧包synthetic手机epoch结果也不套为r2结果。
 
 r2安装、五个原批场景及最后恢复重试共七个独立finally均pass；最后设备读回两APK精确匹配固定副本，default为TV Debug、enabled为Skyworth+TV Debug、硬键盘1、forward/reverse空、前台orchard，TV prefs字节SHA前后一致。最后页、长候选、整个IME的fontScale 1.3、完整异步矩阵、fresh/真实M3升级/故障及真实还原、部署峰值与耗时、实体遥控器/真实手机/共享主动操控仍未测，完整M4未验收。
+
+## 2026-12-24 M4 收尾补充
+
+- M4 已按 2026-12-24 用户日常使用反馈收尾；酷开 7R301_H30 仍以已实测结论为准（系统 Picker 往返通过，公开 `INPUT_METHOD_SETTINGS` Intent 不可用，从禁用到启用与其余品牌保持未测）。
+- 2026-12-19/24 起所有有效输入框（含密码框与 `InputType.TYPE_NULL` 第三方框）均常驻显示并允许扫码输入，密码框本地输入仍默认 ASCII；详见 [验收记录](2026-10-27-m4.md#2026-12-24-m4-收尾用户日常使用放行与常驻扫码入口)。

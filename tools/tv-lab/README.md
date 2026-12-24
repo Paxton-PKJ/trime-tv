@@ -137,7 +137,7 @@ TCL 场景仅通过本轮新建的 `reverse tcp:18767` 加载静态测试编辑�
 脚本会拒绝占用已有18767映射，避免影响屏幕共享或其他任务。XMBOX 使用现有首页的搜索入口；
 界面变化时脚本失败并保留截图/UI证据，不能盲用旧坐标。
 
-## M4 场景 driver（设备验收尚未完成）
+## M4 场景 driver（M4 已按日常使用收尾，保留复测工具）
 
 `m4_setup.py` 支持 `fresh|upgrade|migration-failure|recovery|candidates|regression|resources`。
 每次调用必须使用新 `--output`，先读当轮安装的 IME、启用/default、硬键盘设置和 forward/reverse，
@@ -171,7 +171,7 @@ fresh 只允许目标包尚未安装，且同时提供 `--apk --aapt2`、核对 
 | migration-failure | 执行安全 recipe、文件 SHA 核对 | 当前没有产品故障注入入口；阶段中断、容量预算、重试和备份恢复未测 |
 | recovery | 无 recipe 时验证 ADB 选择自身→恢复本轮非自身 default 的真实往返 | 产品恢复入口、系统页启用/选择、实体 DPAD、unknown/失效/多目标 |
 | candidates | recipe 可断言候选单行、无旧翻页按钮、可访问节点/最终提交及次数 | 全宽度/字体/高度、边界翻页和异步版本矩阵 |
-| regression | recipe 可控制探针 A/B/P 焦点，断言最终值、commit/editorAction 次数 | 多行、密码无扫码、手机旧 epoch、设置期间旧命令和重新配对 |
+| regression | recipe 可控制探针 A/B/P 焦点，断言最终值、commit/editorAction 次数 | 多行、密码框可扫码且本地默认 ASCII、手机旧 epoch、设置期间旧命令和重新配对 |
 | resources | 多次 PSS、采样间隔与观测峰值、shared/user/build/备份 `du`、数值帧记录 | 必须在部署前启动采样；完整部署峰值、首次/重试/升级耗时、Main Looper 和 ANR 归因 |
 
 当前所有场景在无断言失败时仍输出 `result: unmeasured`（退出码 2），不会把局部自动检查当作整项验收。
