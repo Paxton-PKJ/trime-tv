@@ -61,7 +61,7 @@ abstract class TvPageActivity : ComponentActivity() {
             clipChildren = false
             clipToPadding = false
             val padH = tvDp(if (wide) 36 else 18)
-            val padV = tvDp(if (wide) 20 else 14)
+            val padV = tvDp(if (wide) 14 else 12)
             setPadding(padH, padV, padH, padV)
         }
         val frame = FrameLayout(this).apply {
@@ -80,6 +80,10 @@ abstract class TvPageActivity : ComponentActivity() {
         setContentView(
             ScrollView(this).apply {
                 isFillViewport = true
+                isFocusable = false
+                isFocusableInTouchMode = false
+                descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                disableSystemFocusHighlight(this)
                 clipChildren = false
                 clipToPadding = false
                 background = tvCanvasBackground()
@@ -178,7 +182,7 @@ abstract class TvPageActivity : ComponentActivity() {
         val header = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.START
-            setPadding(tvDp(2), 0, tvDp(2), tvDp(if (wide) 14 else 12))
+            setPadding(tvDp(2), 0, tvDp(2), tvDp(10))
         }
 
         val left = LinearLayout(this).apply {
@@ -204,7 +208,7 @@ abstract class TvPageActivity : ComponentActivity() {
                         ),
                     )
                 },
-                LinearLayout.LayoutParams(tvDp(44), tvDp(44)).apply { marginEnd = tvDp(14) },
+                LinearLayout.LayoutParams(tvDp(40), tvDp(40)).apply { marginEnd = tvDp(12) },
             )
             addView(
                 LinearLayout(this@TvPageActivity).apply {
@@ -221,7 +225,7 @@ abstract class TvPageActivity : ComponentActivity() {
                     addView(
                         TextView(this@TvPageActivity).apply {
                             text = titleText
-                            textSize = if (wide) 24f else 21f
+                            textSize = if (wide) 22f else 20f
                             typeface = Typeface.DEFAULT_BOLD
                             setTextColor(TvUiPalette.textPrimary)
                             setSingleLine(true)
@@ -254,7 +258,7 @@ abstract class TvPageActivity : ComponentActivity() {
             addView(
                 tvStatusPill(
                     this@TvPageActivity,
-                    "v${BuildConfig.BUILD_VERSION_NAME}",
+                    formatTvVersionBadge(BuildConfig.BUILD_VERSION_NAME),
                     TvTone.Neutral,
                     showDot = false,
                 ),

@@ -160,3 +160,8 @@ fun formatCapabilitySourceLabel(source: CapabilitySource): String = when (source
     CapabilitySource.Adb -> "ADB"
     CapabilitySource.SharedClient -> "共享客户端"
 }
+
+fun formatTvVersionBadge(rawVersion: String): String {
+    val trimmed = rawVersion.trim().trimStart('v', 'V')
+    return if (trimmed.isEmpty()) "v0" else "v$trimmed"
+}

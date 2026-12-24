@@ -2,6 +2,7 @@
 package com.osfans.trime.ui.tv
 
 import android.content.Intent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import com.osfans.trime.R
@@ -39,8 +40,8 @@ class TvSettingsActivity : TvPageActivity() {
         }
 
         // Card 1: 输入与交互
-        val inputCard = tvSurfaceCard(this, paddingH = 14, paddingV = 14)
-        inputCard.addView(tvSectionHeader(this, "输入与交互"))
+        val inputCard = tvSurfaceCard(this, paddingH = 12, paddingV = 11)
+        inputCard.addView(tvSectionHeader(this, "输入与交互").apply { setPadding(tvDp(2), 0, tvDp(2), tvDp(7)) })
         inputCard.addView(
             tvSettingRow(
                 context = this,
@@ -63,7 +64,7 @@ class TvSettingsActivity : TvPageActivity() {
                 )
                 refresh()
             },
-            rowParams(bottomMarginDp = 8),
+            rowParams(bottomMarginDp = 6),
         )
         inputCard.addView(
             tvSettingRow(
@@ -87,7 +88,7 @@ class TvSettingsActivity : TvPageActivity() {
                 )
                 refresh()
             },
-            rowParams(bottomMarginDp = 8),
+            rowParams(bottomMarginDp = 6),
         )
         inputCard.addView(
             tvSettingRow(
@@ -105,11 +106,11 @@ class TvSettingsActivity : TvPageActivity() {
             },
             rowParams(),
         )
-        leftColumn.addView(inputCard, sectionParams(bottomMarginDp = 14))
+        leftColumn.addView(inputCard, sectionParams(bottomMarginDp = 10))
 
         // Card 2: 外观与尺寸
-        val appearanceCard = tvSurfaceCard(this, paddingH = 14, paddingV = 14)
-        appearanceCard.addView(tvSectionHeader(this, "外观与尺寸"))
+        val appearanceCard = tvSurfaceCard(this, paddingH = 12, paddingV = 11)
+        appearanceCard.addView(tvSectionHeader(this, "外观与尺寸").apply { setPadding(tvDp(2), 0, tvDp(2), tvDp(7)) })
         appearanceCard.addView(
             tvSettingRow(
                 context = this,
@@ -142,7 +143,7 @@ class TvSettingsActivity : TvPageActivity() {
                     )
                 }
             },
-            rowParams(bottomMarginDp = 8),
+            rowParams(bottomMarginDp = 6),
         )
         appearanceCard.addView(
             tvSettingRow(
@@ -168,20 +169,11 @@ class TvSettingsActivity : TvPageActivity() {
             },
             rowParams(),
         )
-        leftColumn.addView(appearanceCard, sectionParams())
-
-        val rightColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-        }
-
-        // Live preview card
-        rightColumn.addView(tvKeyboardMiniPreview(this, presentation), sectionParams(bottomMarginDp = 14))
+        leftColumn.addView(appearanceCard, sectionParams(bottomMarginDp = 10))
 
         // Card 3: 手机输入与引导
-        val pairCard = tvSurfaceCard(this, paddingH = 14, paddingV = 14)
-        pairCard.addView(tvSectionHeader(this, "手机输入与引导"))
+        val pairCard = tvSurfaceCard(this, paddingH = 12, paddingV = 11)
+        pairCard.addView(tvSectionHeader(this, "手机输入与引导").apply { setPadding(tvDp(2), 0, tvDp(2), tvDp(7)) })
         pairCard.addView(
             tvSettingRow(
                 context = this,
@@ -195,7 +187,7 @@ class TvSettingsActivity : TvPageActivity() {
                 rememberFocus(PAIR)
                 startActivity(Intent(this, TvSetupActivity::class.java).putExtra(TvSetupActivity.EXTRA_PAIR, true))
             },
-            rowParams(bottomMarginDp = 8),
+            rowParams(bottomMarginDp = 6),
         )
         pairCard.addView(
             tvSettingRow(
@@ -212,11 +204,20 @@ class TvSettingsActivity : TvPageActivity() {
             },
             rowParams(),
         )
-        rightColumn.addView(pairCard, sectionParams(bottomMarginDp = 14))
+        leftColumn.addView(pairCard, sectionParams())
+
+        val rightColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        // Live preview card
+        rightColumn.addView(tvKeyboardMiniPreview(this, presentation), sectionParams(bottomMarginDp = 10))
 
         // Card 4: 系统与维护
-        val systemCard = tvSurfaceCard(this, paddingH = 14, paddingV = 14)
-        systemCard.addView(tvSectionHeader(this, "系统与维护"))
+        val systemCard = tvSurfaceCard(this, paddingH = 12, paddingV = 11)
+        systemCard.addView(tvSectionHeader(this, "系统与维护").apply { setPadding(tvDp(2), 0, tvDp(2), tvDp(7)) })
         systemCard.addView(
             tvSettingRow(
                 context = this,
@@ -230,7 +231,7 @@ class TvSettingsActivity : TvPageActivity() {
                 rememberFocus(RECOVERY)
                 showRecovery(gateway.snapshot())
             },
-            rowParams(bottomMarginDp = 8),
+            rowParams(bottomMarginDp = 6),
         )
         systemCard.addView(
             tvSettingRow(
@@ -245,7 +246,7 @@ class TvSettingsActivity : TvPageActivity() {
                 rememberFocus(DIAGNOSTICS)
                 showDiagnostics(gateway.snapshot())
             },
-            rowParams(bottomMarginDp = 8),
+            rowParams(bottomMarginDp = 6),
         )
         systemCard.addView(
             tvSettingRow(
@@ -285,19 +286,34 @@ class TvSettingsActivity : TvPageActivity() {
             clipToPadding = false
         }
         if (wide) {
-            columns.addView(leftColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.57f).apply { marginEnd = tvDp(18) })
-            columns.addView(rightColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.43f))
+            columns.addView(leftColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.56f).apply { marginEnd = tvDp(16) })
+            columns.addView(rightColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f))
         } else {
-            columns.addView(leftColumn, sectionParams(bottomMarginDp = 14))
+            columns.addView(leftColumn, sectionParams(bottomMarginDp = 10))
             columns.addView(rightColumn, sectionParams())
         }
         body.addView(columns, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         body.addView(tvFooterHintBar(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        wireFocusLinks(
-            leftIds = listOf(PRIMARY, LAYOUT, SOUND, HEIGHT, FONT),
-            rightIds = listOf(PAIR, GUIDE, RECOVERY, DIAGNOSTICS, RESET),
-        )
+        wireSettingsFocusLinks()
+    }
+
+    private fun wireSettingsFocusLinks() {
+        val leftIds = listOf(PRIMARY, LAYOUT, SOUND, HEIGHT, FONT, PAIR, GUIDE)
+        val rightIds = listOf(RECOVERY, DIAGNOSTICS, RESET)
+        wireFocusLinks(leftIds, rightIds)
+        listOf(PRIMARY, LAYOUT, SOUND).forEach { id ->
+            body.findViewById<View>(id)?.nextFocusRightId = RECOVERY
+        }
+        listOf(HEIGHT, FONT).forEach { id ->
+            body.findViewById<View>(id)?.nextFocusRightId = DIAGNOSTICS
+        }
+        listOf(PAIR, GUIDE).forEach { id ->
+            body.findViewById<View>(id)?.nextFocusRightId = RESET
+        }
+        body.findViewById<View>(RECOVERY)?.nextFocusLeftId = PRIMARY
+        body.findViewById<View>(DIAGNOSTICS)?.nextFocusLeftId = HEIGHT
+        body.findViewById<View>(RESET)?.nextFocusLeftId = PAIR
     }
 
     private fun rowParams(bottomMarginDp: Int = 0) = LinearLayout.LayoutParams(

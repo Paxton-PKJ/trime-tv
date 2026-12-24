@@ -149,4 +149,11 @@ class TvPagePresentationTest : StringSpec({
             "共享客户端",
         )
     }
+
+    "formatTvVersionBadge avoids duplicate v prefix" {
+        formatTvVersionBadge("v0.1.0-beta.1-6-g98dd588d") shouldBe "v0.1.0-beta.1-6-g98dd588d"
+        formatTvVersionBadge("0.1.0-beta.1") shouldBe "v0.1.0-beta.1"
+        formatTvVersionBadge("V1.2.3") shouldBe "v1.2.3"
+        formatTvVersionBadge("   ") shouldBe "v0"
+    }
 })

@@ -9,6 +9,7 @@ import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -150,6 +151,12 @@ internal fun findFirstFocusable(view: View): View? {
         }
     }
     return null
+}
+
+internal fun disableSystemFocusHighlight(view: View) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        view.defaultFocusHighlightEnabled = false
+    }
 }
 
 internal fun animateTvFocus(view: View, hasFocus: Boolean, scale: Float = 1.015f) {
@@ -397,19 +404,37 @@ internal fun tvStepperBar(
                         )
                     }
                 },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                if (compact) {
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                } else {
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                },
             )
         }
-        row.addView(itemView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            itemView,
+            if (compact) {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            } else {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            },
+        )
         if (index < items.lastIndex) {
             val connectorColor = if (item.status == TvStepStatus.Completed) TvUiPalette.successDot else TvUiPalette.rowBorder
             row.addView(
                 View(context).apply {
                     background = tvRoundedRect(connectorColor, context.tvDpF(2f))
                 },
-                LinearLayout.LayoutParams(context.tvDp(if (compact) 10 else 22), context.tvDp(2)).apply {
-                    marginStart = context.tvDp(if (compact) 4 else 8)
-                    marginEnd = context.tvDp(if (compact) 4 else 8)
+                if (compact) {
+                    LinearLayout.LayoutParams(context.tvDp(10), context.tvDp(2)).apply {
+                        marginStart = context.tvDp(4)
+                        marginEnd = context.tvDp(4)
+                    }
+                } else {
+                    LinearLayout.LayoutParams(0, context.tvDp(2), 1f).apply {
+                        marginStart = context.tvDp(12)
+                        marginEnd = context.tvDp(12)
+                    }
                 },
             )
         }
@@ -467,6 +492,7 @@ internal fun tvActionButton(
         isFocusable = true
         isClickable = true
         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        disableSystemFocusHighlight(this)
         minimumHeight = context.tvDp(50)
         setPadding(context.tvDp(18), context.tvDp(10), context.tvDp(18), context.tvDp(10))
         if (iconView != null) {
@@ -526,7 +552,7 @@ internal fun tvSettingRow(
 
     val titleView = TextView(context).apply {
         text = title
-        textSize = 15.5f
+        textSize = 15f
         typeface = Typeface.DEFAULT_BOLD
         setSingleLine(true)
         ellipsize = TextUtils.TruncateAt.END
@@ -534,7 +560,7 @@ internal fun tvSettingRow(
     val subtitleView = subtitle?.takeIf { it.isNotBlank() }?.let {
         TextView(context).apply {
             text = it
-            textSize = 12f
+            textSize = 11.5f
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setLineSpacing(context.tvDpF(1.5f), 1.0f)
@@ -599,13 +625,14 @@ internal fun tvSettingRow(
         isFocusable = true
         isClickable = true
         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        minimumHeight = context.tvDp(58)
-        setPadding(context.tvDp(13), context.tvDp(10), context.tvDp(13), context.tvDp(10))
+        disableSystemFocusHighlight(this)
+        minimumHeight = context.tvDp(52)
+        setPadding(context.tvDp(12), context.tvDp(8), context.tvDp(12), context.tvDp(8))
 
         addView(
             iconBox,
-            LinearLayout.LayoutParams(context.tvDp(34), context.tvDp(34)).apply {
-                marginEnd = context.tvDp(12)
+            LinearLayout.LayoutParams(context.tvDp(32), context.tvDp(32)).apply {
+                marginEnd = context.tvDp(11)
             },
         )
         addView(
@@ -917,7 +944,7 @@ internal fun tvKeyboardMiniPreview(
 internal fun tvFooterHintBar(context: Context): LinearLayout = LinearLayout(context).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL
-    setPadding(0, context.tvDp(14), 0, context.tvDp(4))
+    setPadding(0, context.tvDp(10), 0, context.tvDp(4))
     val hints = listOf("方向键" to "移动焦点", "确认键" to "选择/切换", "返回键" to "返回")
     hints.forEachIndexed { index, (key, action) ->
         addView(
@@ -965,7 +992,7 @@ internal object TvDialogs {
                 context.tvDpF(1.5f).roundToInt().coerceAtLeast(1),
                 TvUiPalette.dialogBorder,
             )
-            setPadding(context.tvDp(24), context.tvDp(22), context.tvDp(24), context.tvDp(20))
+            setPadding(context.tvDp(22), context.tvDp(18), context.tvDp(22), context.tvDp(18))
         }
         dialog.setContentView(panel)
         return dialog to panel
@@ -1065,6 +1092,7 @@ internal object TvDialogs {
                 isFocusable = true
                 isClickable = true
                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                disableSystemFocusHighlight(this)
                 minimumHeight = context.tvDp(52)
                 setPadding(context.tvDp(14), context.tvDp(10), context.tvDp(14), context.tvDp(10))
                 addView(radioOuter, LinearLayout.LayoutParams(context.tvDp(20), context.tvDp(20)).apply { marginEnd = context.tvDp(12) })
@@ -1135,6 +1163,9 @@ internal object TvDialogs {
             )
         }
         val scroll = ScrollView(context).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            disableSystemFocusHighlight(this)
             clipChildren = false
             clipToPadding = false
             addView(listContainer)
@@ -1175,6 +1206,9 @@ internal object TvDialogs {
             },
         )
         val messageScroll = ScrollView(context).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            disableSystemFocusHighlight(this)
             addView(
                 TextView(context).apply {
                     text = message
@@ -1242,13 +1276,13 @@ internal object TvDialogs {
         )
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(tvSectionHeader(context, "运行状态").apply { setPadding(0, 0, 0, context.tvDp(6)) })
-            val summaryCard = tvSurfaceCard(context, paddingH = 14, paddingV = 10, bgColor = TvUiPalette.inset, borderColor = TvUiPalette.insetBorder)
+            addView(tvSectionHeader(context, "运行状态").apply { setPadding(0, 0, 0, context.tvDp(5)) })
+            val summaryCard = tvSurfaceCard(context, paddingH = 14, paddingV = 8, bgColor = TvUiPalette.inset, borderColor = TvUiPalette.insetBorder)
             summaryRows.forEachIndexed { idx, (key, value) ->
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.TOP
-                    setPadding(0, context.tvDp(if (idx > 0) 7 else 0), 0, 0)
+                    setPadding(0, context.tvDp(if (idx > 0) 5 else 0), 0, 0)
                     addView(
                         TextView(context).apply {
                             text = key
@@ -1275,7 +1309,7 @@ internal object TvDialogs {
             if (extraDiagnostics.isNotEmpty()) {
                 addView(
                     tvSectionHeader(context, "系统诊断").apply {
-                        setPadding(0, context.tvDp(12), 0, context.tvDp(6))
+                        setPadding(0, context.tvDp(9), 0, context.tvDp(5))
                     },
                 )
                 addView(
@@ -1284,7 +1318,7 @@ internal object TvDialogs {
                         textSize = 12f
                         setTextColor(TvUiPalette.warningText)
                         background = tvRoundedRect(TvUiPalette.warningBg, context.tvDpF(10f), context.tvDp(1), tvToneColors(TvTone.Warning).border)
-                        setPadding(context.tvDp(12), context.tvDp(8), context.tvDp(12), context.tvDp(8))
+                        setPadding(context.tvDp(12), context.tvDp(7), context.tvDp(12), context.tvDp(7))
                         setLineSpacing(context.tvDpF(2f), 1.0f)
                     },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -1293,16 +1327,16 @@ internal object TvDialogs {
 
             addView(
                 tvSectionHeader(context, "设备能力记录").apply {
-                    setPadding(0, context.tvDp(12), 0, context.tvDp(6))
+                    setPadding(0, context.tvDp(9), 0, context.tvDp(5))
                 },
             )
-            val capCard = tvSurfaceCard(context, paddingH = 14, paddingV = 10, bgColor = TvUiPalette.inset, borderColor = TvUiPalette.insetBorder)
+            val capCard = tvSurfaceCard(context, paddingH = 14, paddingV = 8, bgColor = TvUiPalette.inset, borderColor = TvUiPalette.insetBorder)
             capabilityRows.forEachIndexed { idx, (label, detail, tone) ->
                 capCard.addView(
                     LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(0, context.tvDp(if (idx > 0) 6 else 0), 0, 0)
+                        setPadding(0, context.tvDp(if (idx > 0) 4 else 0), 0, 0)
                         addView(
                             TextView(context).apply {
                                 text = label
@@ -1319,7 +1353,7 @@ internal object TvDialogs {
 
             addView(
                 tvSectionHeader(context, "开发者手动恢复（ADB）").apply {
-                    setPadding(0, context.tvDp(12), 0, context.tvDp(6))
+                    setPadding(0, context.tvDp(9), 0, context.tvDp(5))
                 },
             )
             addView(
@@ -1329,24 +1363,29 @@ internal object TvDialogs {
                     typeface = Typeface.MONOSPACE
                     setTextColor(TvUiPalette.textSecondary)
                     background = tvRoundedRect(TvUiPalette.inset, context.tvDpF(10f), context.tvDp(1), TvUiPalette.insetBorder)
-                    setPadding(context.tvDp(12), context.tvDp(10), context.tvDp(12), context.tvDp(10))
+                    setPadding(context.tvDp(12), context.tvDp(8), context.tvDp(12), context.tvDp(8))
                     setLineSpacing(context.tvDpF(2f), 1.0f)
                 },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
         }
         val scroll = ScrollView(context).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            disableSystemFocusHighlight(this)
             addView(content)
         }
         panel.addView(
             scroll,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                topMargin = context.tvDp(12)
-                bottomMargin = context.tvDp(16)
+                topMargin = context.tvDp(10)
+                bottomMargin = context.tvDp(12)
             },
         )
         val backButton = tvActionButton(context, label = "返回", style = TvButtonStyle.Primary) {
             dialog.dismiss()
+        }.apply {
+            minimumHeight = context.tvDp(44)
         }
         panel.addView(backButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         present(dialog, context, maxWidthDp = 680, initialFocus = backButton)
