@@ -1,0 +1,240 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (e.g. v0.1.0-beta.2)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Force pre-release (auto-true for -alpha/-beta/-rc)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web Input Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.22.0'
+          cache: npm
+          cache-dependency-path: tests/tv-web/package-lock.json
+      - run: npm ci
+        working-directory: tests/tv-web
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: tests/tv-web
+      - run: npm test && npm run test:browser
+        working-directory: tests/tv-web
+
+  dictionary-and-tools:
+    name: Dictionary & Lab Tools
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          submodules: recursive
+      - name: Prepare upstream patch and verify asset links
+        run: python3 tools/prepare-source.py
+      - name: Run Python tool tests
+        run: python3 -m unittest discover -s tools/tv-lab/tests
+      - name: Verify pinned TV dictionary and minimal schema
+        run: python3 tools/tv-lab/verify_tv_dictionary.py --root .
+      - name: Syntax-check TV lab scripts
+        run: python3 -m py_compile tools/tv-lab/*.py
+
+  release:
+    name: Build & Publish Release
+    needs: [web, dictionary-and-tools]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      BUILD_ABI: armeabi-v7a
+      CI_NAME: Trime TV Release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          submodules: recursive
+          fetch-depth: 0
+      - name: Resolve release mode and metadata
+        id: meta
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          FORCE_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
+        run: |
+          if [ -n "$SIGNING_KEY" ] && [ -n "$KEY_STORE_PASSWORD" ] && [ -n "$ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "mode_cap=Release" >> "$GITHUB_OUTPUT"
+            echo "package=io.github.paxtonpkj.trime.tv" >> "$GITHUB_OUTPUT"
+            echo "task=:app:assembleRelease" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "mode_cap=Debug" >> "$GITHUB_OUTPUT"
+            echo "package=io.github.paxtonpkj.trime.tv.debug" >> "$GITHUB_OUTPUT"
+            echo "task=:app:assembleDebug" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=${TAG_INPUT}" >> "$GITHUB_OUTPUT"
+          if [ "$FORCE_PRERELEASE" = "true" ] || echo "$TAG_INPUT" | grep -Eiq '-(alpha|beta|rc)'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+      - name: Install fixed Android tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108' 'cmake;3.31.6'
+      - name: Prepare upstream patch and verify asset links
+        run: python3 tools/prepare-source.py
+      - name: Resolve librime revision
+        id: librime
+        run: echo "sha=$(git -C app/src/main/jni/librime rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Calculate native JNI cache hash
+        id: native-hash
+        run: |
+          ./gradlew :app:calculateNativeCacheHash --console=plain
+          printf '\n' >> "$GITHUB_OUTPUT"
+      - name: Cache host dictionary compiler
+        uses: actions/cache@v6
+        with:
+          path: build/tv-dict-host
+          key: tv-dict-host-ubuntu24-${{ steps.librime.outputs.sha }}-${{ hashFiles('tools/tv-dict/**') }}
+      - name: Cache native JNI library
+        id: jni-cache
+        uses: actions/cache@v6
+        with:
+          path: app/prebuilt
+          key: tv-jni-ubuntu24-${{ steps.meta.outputs.mode }}-${{ env.BUILD_ABI }}-${{ steps.native-hash.outputs.native-cache-hash }}-${{ hashFiles('patches/lua.patch') }}
+      - name: Configure release signing keystore
+        if: steps.meta.outputs.mode == 'release'
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cat << EOF > keystore.properties
+          keyBase64=${SIGNING_KEY}
+          storePassword=${KEY_STORE_PASSWORD}
+          keyAlias=${ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+      - name: Run checks and build APK
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug ${{ steps.meta.outputs.task }} --console=plain
+      - name: Trim Boost archive from host cache
+        run: rm -f build/tv-dict-host/boost-*.tar.xz
+      - name: Populate native JNI cache
+        if: steps.jni-cache.outputs.cache-hit != 'true'
+        env:
+          MODE: ${{ steps.meta.outputs.mode }}
+          MODE_CAP: ${{ steps.meta.outputs.mode_cap }}
+        run: |
+          mkdir -p "app/prebuilt/${BUILD_ABI}"
+          cp "app/build/intermediates/merged_native_libs/${MODE}/merge${MODE_CAP}NativeLibs/out/lib/${BUILD_ABI}/librime_jni.so" "app/prebuilt/${BUILD_ABI}/"
+      - name: Verify APK and prepare release notes
+        id: artifact
+        env:
+          MODE: ${{ steps.meta.outputs.mode }}
+          PACKAGE_ID: ${{ steps.meta.outputs.package }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess, sys, textwrap
+          from pathlib import Path
+          mode = os.environ['MODE']
+          pkg = os.environ['PACKAGE_ID']
+          tag = os.environ['TAG_NAME']
+          metadata = Path(f'app/build/outputs/apk/{mode}/output-metadata.json')
+          elements = json.loads(metadata.read_text(encoding='utf-8'))['elements']
+          arm = [e for e in elements if any(f.get('filterType') == 'ABI' and f.get('value') == 'armeabi-v7a' for f in e.get('filters', []))]
+          if len(arm) != 1:
+              raise SystemExit(f'Expected exactly one armeabi-v7a APK in {metadata}')
+          apk = metadata.parent / arm[0]['outputFile']
+          subprocess.run(
+              [sys.executable, 'tools/tv-lab/verify_apk.py', str(apk),
+               '--aapt2', os.environ['ANDROID_HOME'] + '/build-tools/36.0.0/aapt2',
+               '--package', pkg],
+              check=True
+          )
+          sha = hashlib.sha256(apk.read_bytes()).hexdigest()
+          sums = metadata.parent / 'SHA256SUMS.txt'
+          sums.write_text(f'{sha}  {apk.name}\n', encoding='utf-8')
+          build_label = 'Release 签名构建' if mode == 'release' else 'Debug 预发布构建（仓库未配置正式签名密钥）'
+          commit = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], text=True).strip()
+          notes = textwrap.dedent(f"""\
+          # Trime TV {tag}
+
+          ## 版本与上游记录
+
+          - **项目独立版本号**：`{tag}`（不沿用上游版本号）
+          - **源码提交**：`{commit}`
+          - **上游基准**：[osfans/trime](https://github.com/osfans/trime) `v3.3.12`（`e09ac7114fa067904ed358e82d499516cb423ff4`）
+          - **内置中文词库**：[iDvel/rime-ice](https://github.com/iDvel/rime-ice) `da1fbe602e38f26db846fa10120ee64c2b0324c0` 五张基础中文表（预编译 `tv_pinyin`）
+
+          ## 产物与校验
+
+          - **APK**：`{apk.name}`（{apk.stat().st_size:,} 字节）
+          - **SHA-256**：`{sha}`（另附 `SHA256SUMS.txt`）
+          - **架构与包类型**：`armeabi-v7a` · {build_label} · 包名 `{pkg}`
+
+          ## CI 检查摘要
+
+          - Web 队列单测与 Chromium / WebKit 浏览器测试：通过
+          - Python 工具单测、词库来源与最小方案校验：通过
+          - JVM 单元测试、Android Lint 与 `verify_apk.py`：通过
+          """)
+          notes_path = Path('app/build/release-notes.md')
+          notes_path.parent.mkdir(parents=True, exist_ok=True)
+          notes_path.write_text(notes, encoding='utf-8')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'apk_path={apk}\n')
+              out.write(f'sums_path={sums}\n')
+          PY
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          APK_PATH: ${{ steps.artifact.outputs.apk_path }}
+          SUMS_PATH: ${{ steps.artifact.outputs.sums_path }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            if [ "$PRERELEASE" = "true" ]; then
+              gh release edit "$TAG_NAME" --title "Trime TV $TAG_NAME" --notes-file app/build/release-notes.md --prerelease
+            else
+              gh release edit "$TAG_NAME" --title "Trime TV $TAG_NAME" --notes-file app/build/release-notes.md --prerelease=false
+            fi
+            gh release upload "$TAG_NAME" "$APK_PATH" "$SUMS_PATH" --clobber
+          else
+            extra=()
+            if [ "$PRERELEASE" = "true" ]; then
+              extra+=(--prerelease)
+            fi
+            gh release create "$TAG_NAME" --title "Trime TV $TAG_NAME" --notes-file app/build/release-notes.md --generate-notes "${extra[@]}" "$APK_PATH" "$SUMS_PATH"
+          fi
+      - name: Remove temporary signing keystore
+        if: always()
+        run: rm -f keystore.properties

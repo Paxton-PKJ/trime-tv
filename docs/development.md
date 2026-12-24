@@ -65,8 +65,9 @@ python tools/tv-lab/verify_apk.py /absolute/path/to/tv-debug.apk \
 ```
 
 Windows `aapt2` 使用 `.exe`。校验会检查包名、provider、ARMv7 ELF 与词库实际字节，
-而非仅检查 APK 文件存在。GitHub 的 `TV ARMv7` workflow 执行同样准备、构建与检查；
-上游的 Commit / Pull Request / Release workflow 只在官方仓库运行，避免派生仓库重复构建或误触发官方发布流程。
+而非仅检查 APK 文件存在。GitHub Actions 已移除上游遗留 workflow，仅保留本项目的两个 workflow：
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)（`CI`）：在 `ubuntu-24.04` 上并行执行 `web`（Node 22.22.0 + Playwright Chromium/WebKit）、`dictionary-and-tools`（`prepare-source.py`、`tools/tv-lab/tests`、词库校验与 `py_compile`）以及 `android-armv7`（缓存 `build/tv-dict-host` 与 `app/prebuilt/${BUILD_ABI}/librime_jni.so`，跑单测、Lint、ARMv7 Debug 构建、探针构建、`verify_apk.py` 并输出 `SHA256SUMS.txt`）。
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml)（`Release`）：推送 `v*` 标签或手动触发时先通过 `web` 与 `dictionary-and-tools`，再根据是否配置签名 secrets 自动构建正式签名 Release APK 或可直接安装的 Debug APK，自动标记 `-alpha` / `-beta` / `-rc` 为 Pre-release 并发布 APK 与 `SHA256SUMS.txt`。
 
 TV 唯一随包默认方案是项目最小 `tv_pinyin`，使用固定雾凇 commit
 `da1fbe602e38f26db846fa10120ee64c2b0324c0` 的 `8105/base/ext/tencent/others` 五表，
