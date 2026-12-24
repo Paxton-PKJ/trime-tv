@@ -73,7 +73,7 @@ internal object TvUiPalette {
     val keycapBorder = Color.rgb(0x39, 0x43, 0x54)
 }
 
-internal enum class TvTone { Neutral, Accent, Success, Warning, Error }
+enum class TvTone { Neutral, Accent, Success, Warning, Error }
 
 internal enum class TvButtonStyle { Primary, Secondary, Destructive }
 
@@ -312,6 +312,13 @@ internal fun tvSectionHeader(context: Context, title: String): LinearLayout = Li
     )
 }
 
+private data class StepBadgeStyle(
+    val bg: Int,
+    val border: Int,
+    val textColor: Int,
+    val symbol: String,
+)
+
 internal fun tvStepperBar(
     context: Context,
     items: List<TvStepperItem>,
@@ -324,12 +331,12 @@ internal fun tvStepperBar(
     }
     items.forEachIndexed { index, item ->
         val badgeSize = context.tvDp(if (compact) 24 else 28)
-        val (badgeBg, badgeBorder, badgeTextColor, badgeSymbol) = when (item.status) {
-            TvStepStatus.Completed -> arrayOf(TvUiPalette.successDot, TvUiPalette.successDot, TvUiPalette.focusText, "✓")
-            TvStepStatus.Active -> arrayOf(TvUiPalette.accent, TvUiPalette.accent, Color.WHITE, item.number.toString())
-            TvStepStatus.Warning -> arrayOf(TvUiPalette.warningDot, TvUiPalette.warningDot, TvUiPalette.focusText, "!")
-            TvStepStatus.Error -> arrayOf(TvUiPalette.errorDot, TvUiPalette.errorDot, Color.WHITE, "!")
-            TvStepStatus.Pending -> arrayOf(TvUiPalette.inset, TvUiPalette.rowBorder, TvUiPalette.textMuted, item.number.toString())
+        val badge = when (item.status) {
+            TvStepStatus.Completed -> StepBadgeStyle(TvUiPalette.successDot, TvUiPalette.successDot, TvUiPalette.focusText, "✓")
+            TvStepStatus.Active -> StepBadgeStyle(TvUiPalette.accent, TvUiPalette.accent, Color.WHITE, item.number.toString())
+            TvStepStatus.Warning -> StepBadgeStyle(TvUiPalette.warningDot, TvUiPalette.warningDot, TvUiPalette.focusText, "!")
+            TvStepStatus.Error -> StepBadgeStyle(TvUiPalette.errorDot, TvUiPalette.errorDot, Color.WHITE, "!")
+            TvStepStatus.Pending -> StepBadgeStyle(TvUiPalette.inset, TvUiPalette.rowBorder, TvUiPalette.textMuted, item.number.toString())
         }
         val titleColor = when (item.status) {
             TvStepStatus.Active, TvStepStatus.Completed -> TvUiPalette.textPrimary
@@ -349,16 +356,16 @@ internal fun tvStepperBar(
             gravity = Gravity.CENTER_VERTICAL
             addView(
                 TextView(context).apply {
-                    text = badgeSymbol as String
+                    text = badge.symbol
                     textSize = if (compact) 12f else 13f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(badgeTextColor as Int)
+                    setTextColor(badge.textColor)
                     gravity = Gravity.CENTER
                     includeFontPadding = false
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(badgeBg as Int)
-                        setStroke(context.tvDp(1).coerceAtLeast(1), badgeBorder as Int)
+                        setColor(badge.bg)
+                        setStroke(context.tvDp(1).coerceAtLeast(1), badge.border)
                     }
                 },
                 LinearLayout.LayoutParams(badgeSize, badgeSize).apply {

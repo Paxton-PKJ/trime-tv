@@ -557,34 +557,41 @@ class TvSetupActivity : TvPageActivity() {
         }
     }
 
+    private data class PrepareHeroCopy(
+        val pillText: String,
+        val pillTone: TvTone,
+        val heading: String,
+        val detail: String,
+    )
+
     private fun renderPrepareStep(card: LinearLayout, state: TvRimeSetupState, focusIds: MutableList<Int>) {
-        val (pillText, pillTone, heading, detail) = when (state) {
-            is TvRimeSetupState.Failed -> listOf(
+        val copy = when (state) {
+            is TvRimeSetupState.Failed -> PrepareHeroCopy(
                 "步骤 1 / 4 · 异常",
                 TvTone.Error,
                 "词库准备失败",
                 "错误代码：${state.error.code}。可重试准备词库，或从迁移前备份恢复旧数据。",
             )
-            is TvRimeSetupState.RestoredBackup -> listOf(
+            is TvRimeSetupState.RestoredBackup -> PrepareHeroCopy(
                 "步骤 1 / 4 · 已恢复备份",
                 TvTone.Warning,
                 "已恢复旧备份（${state.schemaId}）",
                 "当前尚未就绪，按键与扫码暂不可用；请重试 TV 词库或恢复系统输入法。",
             )
-            is TvRimeSetupState.Working -> listOf(
+            is TvRimeSetupState.Working -> PrepareHeroCopy(
                 "步骤 1 / 4 · 词库准备",
                 TvTone.Accent,
                 "正在准备词库：${formatSetupStageLabel(state.stage)}",
                 "内置预编译雾凇中文词库正在校验与加载，完成后会自动进入下一步。",
             )
-            else -> listOf(
+            else -> PrepareHeroCopy(
                 "步骤 1 / 4 · 词库核实",
                 TvTone.Accent,
                 "正在核实词库版本",
                 "正在确认当前方案与预编译词库状态，请稍候。",
             )
         }
-        addHeroIntro(card, pillText as String, pillTone as TvTone, heading as String, detail as String)
+        addHeroIntro(card, copy.pillText, copy.pillTone, copy.heading, copy.detail)
 
         when (state) {
             is TvRimeSetupState.Working -> {
