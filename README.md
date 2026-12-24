@@ -4,6 +4,8 @@
 
 当前版本：`v0.1.0-beta.1`（独立语义化版本号，不沿用上游版本号；上游基准见下文与 Release 说明） · 基于官方 Trime `v3.3.12` · 固定雾凇 `tv_pinyin` 预编译词库 · Android TV / Leanback · [GPL-3.0-or-later](LICENSE)
 
+![Trime TV 中文拼音与单行自适应候选](docs/images/keyboard-pinyin.png)
+
 ## 核心特性
 
 - **局域网手机扫码输入（免装 App）**
@@ -24,6 +26,33 @@
   - 提供独立 Leanback 桌面入口与全遥控器可达的引导/设置页，支持默认输入方式（拼音/手机）、键盘高度（35% / 40% / 45%）、字号（标准 / 大字）、字母布局、按键声音、重新配对与诊断。
   - 设置与引导页常驻 **恢复系统输入法** 入口，独立保存切换前基线，不随“恢复默认设置”清除。
   - 独立包名（`io.github.paxtonpkj.trime.tv` / `.debug`），可与官方 Trime 共存。
+
+## 界面预览
+
+### 电视遥控器键盘
+
+| 顺序（ABC）字母布局 | 英文大写模式与纵向预览轨 |
+| :---: | :---: |
+| ![顺序 ABC 字母布局](docs/images/keyboard-alphabet.png) | ![英文大写模式与纵向预览轨](docs/images/keyboard-english-caps.png) |
+
+**拼写态光标编辑（直按 `◀ / ▶` 光标双键与 `▏` 指示）：**
+
+![拼写态光标编辑](docs/images/keyboard-cursor.png)
+
+### 手机扫码输入
+
+<table>
+  <tr>
+    <th align="center">电视端扫码配对面板</th>
+    <th align="center">手机浏览器输入界面</th>
+  </tr>
+  <tr>
+    <td align="center" valign="middle"><img src="docs/images/tv-qr-panel.png" alt="电视端扫码配对二维码" width="540"></td>
+    <td align="center" valign="middle"><img src="docs/images/phone-web-input.png" alt="手机浏览器输入界面" width="240"></td>
+  </tr>
+</table>
+
+> 电视端扫码图为历史局域网配对示例（一次性令牌已失效）。
 
 ## 安装与快速上手
 
