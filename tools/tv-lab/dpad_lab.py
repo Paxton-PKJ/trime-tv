@@ -397,7 +397,7 @@ class DpadLab(Lab):
             actual_b = self.wait_text("a\nb", field="B")
             self.check("multiline action inserts newline", actual_b == "a\nb", actual=actual_b)
             self.control("P")
-            self.check("password has no phone entry", "phone" not in self.keys())
+            self.check("password shows phone entry", "phone" in self.keys())
             self.activate("a")
             self.check("password local ASCII", self.wait_text("a", field="P") == "a")
             self.capture("password-local")

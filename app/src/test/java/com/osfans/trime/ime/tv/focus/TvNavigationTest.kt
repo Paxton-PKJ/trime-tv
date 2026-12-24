@@ -10,23 +10,21 @@ class TvNavigationTest : StringSpec({
             for (symbols in listOf(false, true)) {
                 val capsConfigs = if (symbols) listOf(false to false) else listOf(false to false, true to false, true to true)
                 for ((capsEnabled, capsActive) in capsConfigs) {
-                    for (phone in listOf(false, true)) {
-                        for (count in listOf(0, 1, 5, 9)) {
-                            val model = TvFocusModel()
-                            model.configure(symbols, phone, layout, capsEnabled, capsActive)
-                            model.updateCandidates((35 until 35 + count).toList())
-                            val seen = mutableSetOf(model.focus)
-                            val queue = ArrayDeque<TvFocus>().apply { add(model.focus) }
-                            while (queue.isNotEmpty()) {
-                                val current = queue.removeFirst()
-                                for (direction in TvDirection.entries) {
-                                    model.select(current)
-                                    val next = model.move(direction)
-                                    if (seen.add(next)) queue.add(next)
-                                }
+                    for (count in listOf(0, 1, 5, 9)) {
+                        val model = TvFocusModel()
+                        model.configure(symbols, layout, capsEnabled, capsActive)
+                        model.updateCandidates((35 until 35 + count).toList())
+                        val seen = mutableSetOf(model.focus)
+                        val queue = ArrayDeque<TvFocus>().apply { add(model.focus) }
+                        while (queue.isNotEmpty()) {
+                            val current = queue.removeFirst()
+                            for (direction in TvDirection.entries) {
+                                model.select(current)
+                                val next = model.move(direction)
+                                if (seen.add(next)) queue.add(next)
                             }
-                            assertEquals(model.allFocuses().toSet(), seen)
                         }
+                        assertEquals(model.allFocuses().toSet(), seen)
                     }
                 }
             }
@@ -35,7 +33,7 @@ class TvNavigationTest : StringSpec({
 
     "emptyCandidateStripIsSkippedAndVerticalEdgesStopWhileHorizontalFlanksWrap" {
         val model = TvFocusModel()
-        model.configure(symbols = false, phoneAllowed = true, layout = TvLetterLayout.Qwerty)
+        model.configure(symbols = false, layout = TvLetterLayout.Qwerty)
         assertEquals("q", model.focus.itemId)
         assertEquals(TvFocus(TvZone.ACTIONS, "language"), model.move(TvDirection.LEFT))
         assertEquals(TvFocus(TvZone.ACTIONS, "cursor_right"), model.move(TvDirection.LEFT))
@@ -92,18 +90,18 @@ class TvNavigationTest : StringSpec({
 
     "switchingLayoutKeepsTheFocusedKeyAndPanelOmitsLayoutAndModalCursorKeys" {
         val model = TvFocusModel()
-        model.configure(false, true, TvLetterLayout.Qwerty)
+        model.configure(false, TvLetterLayout.Qwerty)
         model.select(TvFocus(TvZone.KEYS, "m"))
-        model.configure(false, true, TvLetterLayout.Alphabet)
+        model.configure(false, TvLetterLayout.Alphabet)
         assertEquals(TvFocus(TvZone.KEYS, "m"), model.focus)
         assertFalse(model.actions.any { it.id == "layout" || it.id == "cursor" })
-        model.configure(true, true, TvLetterLayout.Alphabet)
+        model.configure(true, TvLetterLayout.Alphabet)
         assertFalse(model.actions.any { it.id == "layout" || it.id == "cursor" })
     }
 
     "verticalMovesFollowTheCentredRows" {
         val model = TvFocusModel()
-        model.configure(false, false, TvLetterLayout.Qwerty)
+        model.configure(false, TvLetterLayout.Qwerty)
         model.select(TvFocus(TvZone.KEYS, "9"))
         assertEquals("o", model.move(TvDirection.DOWN).itemId)
         assertEquals("k", model.move(TvDirection.DOWN).itemId)
@@ -112,7 +110,7 @@ class TvNavigationTest : StringSpec({
         assertEquals("q", model.move(TvDirection.DOWN).itemId)
         assertEquals("a", model.move(TvDirection.DOWN).itemId)
         assertEquals("z", model.move(TvDirection.DOWN).itemId)
-        model.configure(false, false, TvLetterLayout.Alphabet)
+        model.configure(false, TvLetterLayout.Alphabet)
         model.select(TvFocus(TvZone.KEYS, "1"))
         assertEquals("a", model.move(TvDirection.DOWN).itemId)
         assertEquals("j", model.move(TvDirection.DOWN).itemId)
@@ -125,7 +123,7 @@ class TvNavigationTest : StringSpec({
 
     "flanksAlignOneToOneWithFourRowsAndCursorPairNavigatesInBothDirections" {
         val model = TvFocusModel()
-        model.configure(false, true, TvLetterLayout.Qwerty)
+        model.configure(false, TvLetterLayout.Qwerty)
         for ((keyId, flankId) in listOf("1" to "phone", "q" to "language", "a" to "symbols", "z" to "settings")) {
             model.select(TvFocus(TvZone.KEYS, keyId))
             assertEquals(TvFocus(TvZone.ACTIONS, flankId), model.move(TvDirection.LEFT))
@@ -154,9 +152,9 @@ class TvNavigationTest : StringSpec({
 
     "englishCapsSlotPreservesAllLetterCentersAndNeverBecomesLastKey" {
         for (layout in TvLetterLayout.entries) {
-            val chinese = TvFocusModel().apply { configure(false, true, layout, capsEnabled = false) }
-            val englishLower = TvFocusModel().apply { configure(false, true, layout, capsEnabled = true, capsActive = false) }
-            val englishUpper = TvFocusModel().apply { configure(false, true, layout, capsEnabled = true, capsActive = true) }
+            val chinese = TvFocusModel().apply { configure(false, layout, capsEnabled = false) }
+            val englishLower = TvFocusModel().apply { configure(false, layout, capsEnabled = true, capsActive = false) }
+            val englishUpper = TvFocusModel().apply { configure(false, layout, capsEnabled = true, capsActive = true) }
 
             assertFalse(chinese.rows.flatten().any { it.id == "caps" })
             val capsLower = englishLower.rows.last().first()
@@ -194,7 +192,7 @@ class TvNavigationTest : StringSpec({
     "verticalPreviewKeysAndStickyAnchorStayConstantAcrossUpDownRoundTrips" {
         for (layout in TvLetterLayout.entries) {
             for ((capsEnabled, capsActive) in listOf(false to false, true to false, true to true)) {
-                val model = TvFocusModel().apply { configure(false, true, layout, capsEnabled = capsEnabled, capsActive = capsActive) }
+                val model = TvFocusModel().apply { configure(false, layout, capsEnabled = capsEnabled, capsActive = capsActive) }
                 model.updateCandidates(listOf(0, 1))
                 for (rowIndex in model.rows.indices) {
                     for (key in model.rows[rowIndex]) {
@@ -250,7 +248,7 @@ class TvNavigationTest : StringSpec({
 
     "stickyVerticalRailRoundTripsEdgeColumnsAndPreservesAcrossCandidatesAndSwitchesOnHorizontalMove" {
         val model = TvFocusModel()
-        model.configure(false, true, TvLetterLayout.Qwerty, capsEnabled = false)
+        model.configure(false, TvLetterLayout.Qwerty, capsEnabled = false)
         model.updateCandidates(listOf(0, 1, 2))
 
         for (expectedRail in listOf(listOf("1", "q", "a", "z"), listOf("0", "p", "l", "m"), listOf("6", "y", "h", "b"))) {
@@ -306,7 +304,7 @@ class TvNavigationTest : StringSpec({
         assertEquals("d", model.move(TvDirection.UP).itemId)
 
         // Alphabet edge columns round-trip cleanly as well.
-        model.configure(false, true, TvLetterLayout.Alphabet, capsEnabled = false)
+        model.configure(false, TvLetterLayout.Alphabet, capsEnabled = false)
         for (expectedRail in listOf(listOf("1", "a", "j", "s"), listOf("0", "i", "r", "z"))) {
             model.select(TvFocus(TvZone.KEYS, expectedRail.first()))
             assertEquals(expectedRail.drop(1).toSet(), model.verticalPreviewKeys())
@@ -319,14 +317,14 @@ class TvNavigationTest : StringSpec({
         }
 
         // Toggling capsActive preserves the sticky vertical rail when the focused key stays at the same center.
-        model.configure(false, true, TvLetterLayout.Qwerty, capsEnabled = true, capsActive = false)
+        model.configure(false, TvLetterLayout.Qwerty, capsEnabled = true, capsActive = false)
         model.select(TvFocus(TvZone.KEYS, "1"))
         model.move(TvDirection.DOWN)
         model.move(TvDirection.DOWN)
         model.move(TvDirection.DOWN)
         assertEquals("caps", model.focus.itemId)
         assertEquals(setOf("1", "q", "a"), model.verticalPreviewKeys())
-        model.configure(false, true, TvLetterLayout.Qwerty, capsEnabled = true, capsActive = true)
+        model.configure(false, TvLetterLayout.Qwerty, capsEnabled = true, capsActive = true)
         assertEquals("caps", model.focus.itemId)
         assertEquals(setOf("1", "q", "a"), model.verticalPreviewKeys())
         assertEquals("a", model.move(TvDirection.UP).itemId)
@@ -334,23 +332,22 @@ class TvNavigationTest : StringSpec({
         assertEquals("1", model.move(TvDirection.UP).itemId)
     }
 
-    "passwordModeOmitsPhoneAndMapsThreeLeftFlankKeysCleanly" {
+    "leftFlankAlwaysIncludesPhoneKeyInEveryModeAndLayout" {
         val model = TvFocusModel()
-        model.configure(false, false, TvLetterLayout.Qwerty)
-        assertEquals(listOf("language", "symbols", "settings"), model.leftFlank.flatten().map { it.id })
-        model.select(TvFocus(TvZone.KEYS, "1"))
-        assertEquals(TvFocus(TvZone.ACTIONS, "language"), model.move(TvDirection.LEFT))
-        assertEquals(TvFocus(TvZone.KEYS, "1"), model.move(TvDirection.RIGHT))
-        model.select(TvFocus(TvZone.KEYS, "a"))
-        assertEquals(TvFocus(TvZone.ACTIONS, "symbols"), model.move(TvDirection.LEFT))
-        model.select(TvFocus(TvZone.KEYS, "z"))
-        assertEquals(TvFocus(TvZone.ACTIONS, "settings"), model.move(TvDirection.LEFT))
-        assertEquals(TvFocus(TvZone.ACTIONS, "editor"), model.move(TvDirection.LEFT))
-        assertEquals(TvFocus(TvZone.ACTIONS, "settings"), model.move(TvDirection.RIGHT))
-        assertEquals(TvFocus(TvZone.KEYS, "z"), model.move(TvDirection.RIGHT))
-        model.select(TvFocus(TvZone.ACTIONS, "language"))
-        assertEquals(TvFocus(TvZone.ACTIONS, "backspace"), model.move(TvDirection.LEFT))
-        assertEquals(TvFocus(TvZone.ACTIONS, "language"), model.move(TvDirection.RIGHT))
+        for (layout in TvLetterLayout.entries) {
+            for (symbols in listOf(false, true)) {
+                val capsConfigs = if (symbols) listOf(false to false) else listOf(false to false, true to false, true to true)
+                for ((capsEnabled, capsActive) in capsConfigs) {
+                    model.configure(symbols, layout, capsEnabled, capsActive)
+                    assertEquals(listOf("phone", "language", "symbols", "settings"), model.leftFlank.flatten().map { it.id })
+                    model.select(TvFocus(TvZone.KEYS, "1"))
+                    assertEquals(TvFocus(TvZone.ACTIONS, "phone"), model.move(TvDirection.LEFT))
+                    assertEquals(TvFocus(TvZone.ACTIONS, "backspace"), model.move(TvDirection.LEFT))
+                    assertEquals(TvFocus(TvZone.ACTIONS, "phone"), model.move(TvDirection.RIGHT))
+                    assertEquals(TvFocus(TvZone.KEYS, "1"), model.move(TvDirection.RIGHT))
+                }
+            }
+        }
     }
 
     "symbolModeKeepsNumberIdsAndAllOriginalPunctuationWithinTenColumns" {

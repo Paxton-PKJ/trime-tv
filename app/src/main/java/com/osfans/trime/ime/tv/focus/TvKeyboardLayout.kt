@@ -36,8 +36,8 @@ object TvKeyboardLayout {
     val symbols = listOf(numberRow) + listOf("@#￥%&*-+=", "，。？！.,?!", "、：；“”（）/\\_").map { row ->
         row.map { TvKey("symbol:$it", it.toString(), it.toString()) }
     }
-    fun leftFlank(phoneAllowed: Boolean): List<List<TvKey>> = listOfNotNull(
-        if (phoneAllowed) listOf(TvKey("phone", "扫码输入")) else null,
+    val leftFlank: List<List<TvKey>> = listOf(
+        listOf(TvKey("phone", "扫码输入")),
         listOf(TvKey("language", "中文")),
         listOf(TvKey("symbols", "符号")),
         listOf(TvKey("settings", "设置")),
@@ -48,5 +48,5 @@ object TvKeyboardLayout {
         listOf(TvKey("space", "空格")),
         listOf(TvKey("editor", "完成")),
     )
-    fun actions(phoneAllowed: Boolean) = leftFlank(phoneAllowed).flatten() + rightFlank.flatten()
+    val actions: List<TvKey> = leftFlank.flatten() + rightFlank.flatten()
 }

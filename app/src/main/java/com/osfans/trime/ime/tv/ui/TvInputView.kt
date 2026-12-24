@@ -200,7 +200,6 @@ class TvInputView(private val service: TrimeInputMethodService, private val rout
     private fun rebuildKeyboard() {
         model.configure(
             symbols,
-            EditorPolicy.allowsRemote(info),
             settings.layout,
             capsEnabled = ascii && !symbols,
             capsActive = caps,

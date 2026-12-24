@@ -18,12 +18,9 @@ class TvFocusModel {
     var rows = TvKeyboardLayout.qwerty
         private set
     val columns get() = rows.maxOf { row -> row.sumOf { it.width.toDouble() }.roundToInt() }
-    var leftFlank = TvKeyboardLayout.leftFlank(true)
-        private set
-    var rightFlank = TvKeyboardLayout.rightFlank
-        private set
-    var actions = leftFlank.flatten() + rightFlank.flatten()
-        private set
+    val leftFlank = TvKeyboardLayout.leftFlank
+    val rightFlank = TvKeyboardLayout.rightFlank
+    val actions = TvKeyboardLayout.actions
     var candidates = emptyList<String>()
         private set
     var focus = TvFocus(TvZone.KEYS, "q")
@@ -33,15 +30,11 @@ class TvFocusModel {
 
     fun configure(
         symbols: Boolean,
-        phoneAllowed: Boolean,
         layout: TvLetterLayout = TvLetterLayout.Qwerty,
         capsEnabled: Boolean = false,
         capsActive: Boolean = false,
     ) {
         rows = if (symbols) TvKeyboardLayout.symbols else TvKeyboardLayout.letters(layout, capsEnabled, capsActive)
-        leftFlank = TvKeyboardLayout.leftFlank(phoneAllowed)
-        rightFlank = TvKeyboardLayout.rightFlank
-        actions = leftFlank.flatten() + rightFlank.flatten()
         if (rows.flatten().none { it.id == lastKey.itemId }) {
             lastKey = TvFocus(TvZone.KEYS, if (symbols) rows[0][0].id else rows[1][0].id)
         }

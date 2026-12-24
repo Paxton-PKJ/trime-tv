@@ -110,7 +110,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     private val phoneInput by lazy {
         RemoteInputCoordinator(this, {
             when {
-                !isInputViewShown || currentInputConnection == null -> "当前没有可用输入框"
+                !isInputViewShown || currentInputConnection == null || currentInputEditorInfo == null -> "当前没有可用输入框"
                 !EditorPolicy.allowsRemote(currentInputEditorInfo) -> "此输入框仅支持本地输入"
                 !tvRimeReady -> "词库正在准备，请稍后重试"
                 rime.run { statusCached.isComposing } || composingText.isNotEmpty() -> "请先提交当前候选或取消拼音，再打开手机输入"
@@ -120,6 +120,10 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
     val phoneInputState get() = phoneInput.state
     private val phoneConsumedKeys = mutableSetOf<Int>()
+
+    private fun shouldAutoOpenPhoneInput(editor: EditorInfo): Boolean =
+        editor.privateImeOptions == "tv_phone_pair" ||
+            com.osfans.trime.ui.tv.PersistentTvPreferences.get(this).settings.value.defaultMode == com.osfans.trime.ui.tv.TvDefaultMode.Phone
 
     fun togglePhoneInput() {
         editorRevision++
@@ -327,10 +331,15 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
                     updateRimeOption(this)
                     currentInputEditorInfo?.let { editor ->
                         val cls = editor.inputType and InputType.TYPE_MASK_CLASS
-                        setRuntimeOption("ascii_mode", cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || !EditorPolicy.allowsRemote(editor))
+                        setRuntimeOption("ascii_mode", cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || EditorPolicy.isPassword(editor))
                     }
                     // The session is now established on a Ready engine: keys produce candidates.
                     if (tvRimeReady) TvStartupTrace.dictionaryUsable()
+                    currentInputEditorInfo?.let { editor ->
+                        if (tvRimeReady && isInputViewShown && !phoneInput.active && EditorPolicy.allowsRemote(editor) &&
+                            shouldAutoOpenPhoneInput(editor)
+                        ) togglePhoneInput()
+                    }
                 }
                 tvInputView?.refreshPhoneInput()
             }
@@ -767,9 +776,9 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
                 setCandidatePagingMode(false)
                 updateRimeOption(this)
                 val cls = attribute.inputType and InputType.TYPE_MASK_CLASS
-                setRuntimeOption("ascii_mode", cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || !EditorPolicy.allowsRemote(attribute))
-                if (revision == editorRevision && tvRimeReady && isInputViewShown && EditorPolicy.allowsRemote(attribute) &&
-                    (attribute.privateImeOptions == "tv_phone_pair" || com.osfans.trime.ui.tv.PersistentTvPreferences.get(this@TrimeInputMethodService).settings.value.defaultMode == com.osfans.trime.ui.tv.TvDefaultMode.Phone)
+                setRuntimeOption("ascii_mode", cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || EditorPolicy.isPassword(attribute))
+                if (revision == editorRevision && tvRimeReady && isInputViewShown && !phoneInput.active && EditorPolicy.allowsRemote(attribute) &&
+                    shouldAutoOpenPhoneInput(attribute)
                 ) togglePhoneInput()
             }
             return
