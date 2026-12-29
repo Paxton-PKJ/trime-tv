@@ -22,7 +22,11 @@ class TvEntryActivity : ComponentActivity() {
             val facts = setupFacts(RimeDaemon.tvSetup.state.value, AndroidTvImeSystemGateway(this).snapshot())
             if (setupStep(facts) == TvSetupStep.Test) TvSettingsActivity::class.java else TvSetupActivity::class.java
         }
-        startActivity(Intent(intent).setClass(this, target))
+        val forwardIntent = Intent(this, target).apply {
+            intent?.action?.takeIf { it != Intent.ACTION_MAIN }?.let { action = it }
+            intent?.extras?.let(::putExtras)
+        }
+        startActivity(forwardIntent)
         finish()
     }
 }
