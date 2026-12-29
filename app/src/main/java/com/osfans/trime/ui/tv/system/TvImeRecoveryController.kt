@@ -67,6 +67,7 @@ class TvImeRecoveryController(
     }
 
     fun openPicker(): SystemLaunch = gateway.openPicker()
+    fun openSystemSettings(): SystemLaunch = gateway.openSystemSettings()
     fun switchFromCurrentIme(targetId: String): SystemLaunch = gateway.switchFromCurrentIme(targetId)
 
     /** Called after returning from system UI; the request result is deliberately not used as evidence. */

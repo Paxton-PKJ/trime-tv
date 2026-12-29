@@ -31,6 +31,7 @@ interface TvImeSystemGateway {
     fun snapshot(): ImeSnapshot
     fun openEnablePage(): SystemLaunch
     fun openPicker(): SystemLaunch
+    fun openSystemSettings(): SystemLaunch = SystemLaunch.Unavailable
     fun switchFromCurrentIme(targetId: String): SystemLaunch
 }
 
@@ -98,6 +99,12 @@ class AndroidTvImeSystemGateway(private val context: Context) : TvImeSystemGatew
 
     override fun openEnablePage(): SystemLaunch = launch {
         val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+
+    override fun openSystemSettings(): SystemLaunch = launch {
+        val intent = Intent(Settings.ACTION_SETTINGS)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }

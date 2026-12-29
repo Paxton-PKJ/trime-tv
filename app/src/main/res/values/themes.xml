@@ -15,4 +15,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </style>
 
     <style name="Theme.DialogTheme" parent="@android:style/Theme.DeviceDefault.Light.Dialog" />
+
+    <style name="Theme.TrimeTv" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/tv_bg_canvas</item>
+        <item name="android:colorBackground">@color/tv_bg_canvas</item>
+        <item name="colorPrimary">@color/tv_accent</item>
+        <item name="colorPrimaryDark">@color/tv_bg_canvas</item>
+        <item name="colorAccent">@color/tv_accent</item>
+        <item name="android:colorAccent">@color/tv_accent</item>
+        <item name="android:statusBarColor">@color/tv_bg_canvas</item>
+        <item name="android:navigationBarColor">@color/tv_bg_canvas</item>
+    </style>
 </resources>

@@ -17,10 +17,19 @@ private class MemoryValues : RecoveryValues {
     override fun read(key: String) = values[key]
     override fun write(key: String, value: String) { values[key] = value }
 }
-private class FakeGateway(var facts: ImeSnapshot = snapshot()) : TvImeSystemGateway {
+private class FakeGateway(
+    var facts: ImeSnapshot = snapshot(),
+    var enableResult: SystemLaunch = SystemLaunch.Opened,
+    var systemSettingsResult: SystemLaunch = SystemLaunch.Opened,
+) : TvImeSystemGateway {
+    var systemSettingsCalls = 0
     override fun snapshot() = facts
-    override fun openEnablePage() = SystemLaunch.Opened
+    override fun openEnablePage() = enableResult
     override fun openPicker() = SystemLaunch.Opened
+    override fun openSystemSettings(): SystemLaunch {
+        systemSettingsCalls++
+        return systemSettingsResult
+    }
     override fun switchFromCurrentIme(targetId: String) = SystemLaunch.Opened
 }
 
@@ -135,6 +144,15 @@ class TvImeRecoveryControllerTest : StringSpec({
         val controller = TvImeRecoveryController(FakeGateway(), PersistentTvImeRecoveryStore(MemoryValues()))
         assertFalse(controller.isSelected(snapshot(systemA.id, listOf(self)), systemA.id))
         assertFalse(controller.isSelected(snapshot(systemA.id, listOf(self, systemA.copy(enabled = false))), systemA.id))
+    }
+    "openSystemSettings delegates to gateway without marking EnablePage as passed" {
+        val gateway = FakeGateway(enableResult = SystemLaunch.Unavailable, systemSettingsResult = SystemLaunch.Opened)
+        val store = PersistentTvImeRecoveryStore(MemoryValues())
+        val controller = TvImeRecoveryController(gateway, store)
+        controller.openEnablePage() shouldEqual SystemLaunch.Unavailable
+        controller.openSystemSettings() shouldEqual SystemLaunch.Opened
+        gateway.systemSettingsCalls shouldEqual 1
+        controller.capabilities(device).first { it.capability == ImeCapability.EnablePage }.status shouldEqual CapabilityStatus.Failed
     }
 })
 

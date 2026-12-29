@@ -22,4 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <color name="colorAccentDark">#317086</color> <!-- 深强调色 -->
 
     <color name="toolbarForegroundColor">#FFFFFF</color>  <!-- 工具栏前景色 -->
+
+    <color name="tv_bg_canvas">#0F1218</color>
+    <color name="tv_accent">#3D8BFD</color>
 </resources>

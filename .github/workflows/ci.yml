@@ -143,3 +143,75 @@ jobs:
             tools/tv-lab/probe/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+  android-x86_64:
+    name: Android x86_64 Debug Build (Emulator)
+    runs-on: ubuntu-24.04
+    env:
+      BUILD_ABI: x86_64
+      CI_NAME: Trime TV CI
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+      - name: Install fixed Android tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108' 'cmake;3.31.6'
+      - name: Prepare upstream patch and verify asset links
+        run: python3 tools/prepare-source.py
+      - name: Resolve librime revision
+        id: librime
+        run: echo "sha=$(git -C app/src/main/jni/librime rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Calculate native JNI cache hash
+        id: native-hash
+        run: |
+          ./gradlew :app:calculateNativeCacheHash --console=plain
+          printf '\n' >> "$GITHUB_OUTPUT"
+      - name: Cache host dictionary compiler
+        uses: actions/cache@v6
+        with:
+          path: build/tv-dict-host
+          key: tv-dict-host-ubuntu24-${{ steps.librime.outputs.sha }}-${{ hashFiles('tools/tv-dict/**') }}
+      - name: Cache native JNI library
+        id: jni-cache
+        uses: actions/cache@v6
+        with:
+          path: app/prebuilt
+          key: tv-jni-ubuntu24-debug-${{ env.BUILD_ABI }}-${{ steps.native-hash.outputs.native-cache-hash }}-${{ hashFiles('patches/lua.patch') }}
+      - name: Assemble x86_64 Debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+      - name: Trim Boost archive from host cache
+        run: rm -f build/tv-dict-host/boost-*.tar.xz
+      - name: Populate native JNI cache
+        if: steps.jni-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "app/prebuilt/${BUILD_ABI}"
+          cp "app/build/intermediates/merged_native_libs/debug/mergeDebugNativeLibs/out/lib/${BUILD_ABI}/librime_jni.so" "app/prebuilt/${BUILD_ABI}/"
+      - name: Generate SHA256SUMS for x86_64 Debug APK
+        run: |
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          metadata = Path('app/build/outputs/apk/debug/output-metadata.json')
+          elements = json.loads(metadata.read_text(encoding='utf-8'))['elements']
+          x64 = [e for e in elements if any(f.get('filterType') == 'ABI' and f.get('value') == 'x86_64' for f in e.get('filters', []))]
+          if len(x64) != 1:
+              raise SystemExit('Expected exactly one x86_64 APK in output metadata')
+          apk = metadata.parent / x64[0]['outputFile']
+          sha = hashlib.sha256(apk.read_bytes()).hexdigest()
+          (metadata.parent / 'SHA256SUMS.txt').write_text(f'{sha}  {apk.name}\n', encoding='utf-8')
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trime-tv-x86_64-debug
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

@@ -62,7 +62,19 @@ class RemoteInputServerTest : StringSpec({
             Thread.sleep(200)
             wire(server, "GET / HTTP/1.1\r\nHost: ${server.authority}\r\n\r\n") shouldBe 200
         } finally { server.close(); clients.forEach { it.close() } }
-        ServerSocket().use { it.reuseAddress = true; it.bind(java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), port)) }
+        val deadline = System.nanoTime() + 1_000_000_000L
+        while (true) {
+            try {
+                ServerSocket().use {
+                    it.reuseAddress = true
+                    it.bind(java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), port))
+                }
+                break
+            } catch (e: java.net.BindException) {
+                if (System.nanoTime() >= deadline) throw e
+                Thread.sleep(25)
+            }
+        }
     }
     "five second total deadline releases slow requests and listener remains usable" {
         RemoteInputServer(InetAddress.getLoopbackAddress(), 0, { true }, { RemoteResponse(200, "{}") }).use { server ->
