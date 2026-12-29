@@ -156,4 +156,76 @@ class TvPagePresentationTest : StringSpec({
         formatTvVersionBadge("V1.2.3") shouldBe "v1.2.3"
         formatTvVersionBadge("   ") shouldBe "v0"
     }
+
+    "resolveSetupFocusId advances focus to primary action or editor only on step or action transition" {
+        val primary = 0x4d401
+        val settings = 0x4d402
+        val editor = 0x4d405
+
+        // Prepare (Working, no primary) -> Enable (has primary) moves focus off SETTINGS to PRIMARY.
+        resolveSetupFocusId(
+            previousStep = TvSetupStep.Prepare,
+            currentStep = TvSetupStep.Enable,
+            hadPrimaryAction = false,
+            hasPrimaryAction = true,
+            previousFocusId = settings,
+            primaryId = primary,
+            editorId = editor,
+        ) shouldBe primary
+
+        // Prepare (Working, no primary) -> Prepare (Failed, retry button appears) moves focus to PRIMARY.
+        resolveSetupFocusId(
+            previousStep = TvSetupStep.Prepare,
+            currentStep = TvSetupStep.Prepare,
+            hadPrimaryAction = false,
+            hasPrimaryAction = true,
+            previousFocusId = settings,
+            primaryId = primary,
+            editorId = editor,
+        ) shouldBe primary
+
+        // Enable -> Select moves focus to PRIMARY.
+        resolveSetupFocusId(
+            previousStep = TvSetupStep.Enable,
+            currentStep = TvSetupStep.Select,
+            hadPrimaryAction = true,
+            hasPrimaryAction = true,
+            previousFocusId = settings,
+            primaryId = primary,
+            editorId = editor,
+        ) shouldBe primary
+
+        // Select -> Test moves focus to TEST_EDITOR.
+        resolveSetupFocusId(
+            previousStep = TvSetupStep.Select,
+            currentStep = TvSetupStep.Test,
+            hadPrimaryAction = true,
+            hasPrimaryAction = true,
+            previousFocusId = primary,
+            primaryId = primary,
+            editorId = editor,
+        ) shouldBe editor
+
+        // Same-step refresh in Test preserves focus on SETTINGS.
+        resolveSetupFocusId(
+            previousStep = TvSetupStep.Test,
+            currentStep = TvSetupStep.Test,
+            hadPrimaryAction = true,
+            hasPrimaryAction = true,
+            previousFocusId = settings,
+            primaryId = primary,
+            editorId = editor,
+        ) shouldBe settings
+
+        // Initial render (previousStep == null) preserves previousFocusId.
+        resolveSetupFocusId(
+            previousStep = null,
+            currentStep = TvSetupStep.Test,
+            hadPrimaryAction = false,
+            hasPrimaryAction = true,
+            previousFocusId = settings,
+            primaryId = primary,
+            editorId = editor,
+        ) shouldBe settings
+    }
 })

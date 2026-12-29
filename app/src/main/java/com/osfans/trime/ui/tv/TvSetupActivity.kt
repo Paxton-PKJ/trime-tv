@@ -140,13 +140,19 @@ abstract class TvPageActivity : ComponentActivity() {
         returnFocus = id
     }
 
+    protected open fun resolveRefreshFocusId(previousFocusId: Int): Int = previousFocusId
+
     protected fun refresh() {
         val focused = currentFocus?.id?.takeIf { it != View.NO_ID } ?: returnFocus
         snapshot = gateway.snapshot()
         // Preserve the standard editor and its content while only system facts are unchanged.
         render(snapshot!!)
+        val targetFocus = resolveRefreshFocusId(focused)
+        if (targetFocus != focused) {
+            returnFocus = targetFocus
+        }
         if (activeDialog?.isShowing != true) {
-            restoreFocusTo(focused)
+            restoreFocusTo(targetFocus)
         }
     }
 
@@ -412,10 +418,39 @@ abstract class TvPageActivity : ComponentActivity() {
 
 class TvSetupActivity : TvPageActivity() {
     private var editor: EditText? = null
+    private var lastStep: TvSetupStep? = null
+    private var lastHadPrimary = false
+    private var renderedStep = TvSetupStep.Prepare
+    private var renderedHasPrimary = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lastStep = savedInstanceState?.getString(KEY_LAST_STEP)?.let { name ->
+            runCatching { TvSetupStep.valueOf(name) }.getOrNull()
+        }
+        lastHadPrimary = savedInstanceState?.getBoolean(KEY_LAST_HAD_PRIMARY) ?: false
         lifecycleScope.launch { RimeDaemon.tvSetup.ensureReady(SetupRequest(SetupReason.Activity)) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        lastStep?.let { outState.putString(KEY_LAST_STEP, it.name) }
+        outState.putBoolean(KEY_LAST_HAD_PRIMARY, lastHadPrimary)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun resolveRefreshFocusId(previousFocusId: Int): Int {
+        val target = resolveSetupFocusId(
+            previousStep = lastStep,
+            currentStep = renderedStep,
+            hadPrimaryAction = lastHadPrimary,
+            hasPrimaryAction = renderedHasPrimary,
+            previousFocusId = previousFocusId,
+            primaryId = PRIMARY,
+            editorId = TEST_EDITOR,
+        )
+        lastStep = renderedStep
+        lastHadPrimary = renderedHasPrimary
+        return target
     }
 
     override fun render(facts: ImeSnapshot) {
@@ -559,6 +594,8 @@ class TvSetupActivity : TvPageActivity() {
         } else {
             wireFocusLinks(leftInteractiveIds, rightIds)
         }
+        renderedStep = step
+        renderedHasPrimary = body.findViewById<View>(PRIMARY) != null
     }
 
     private data class PrepareHeroCopy(
@@ -941,5 +978,7 @@ class TvSetupActivity : TvPageActivity() {
 
     companion object {
         const val EXTRA_PAIR = "tv_pair_new_editor"
+        private const val KEY_LAST_STEP = "last_step"
+        private const val KEY_LAST_HAD_PRIMARY = "last_had_primary"
     }
 }

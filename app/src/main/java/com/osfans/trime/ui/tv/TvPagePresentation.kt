@@ -165,3 +165,18 @@ fun formatTvVersionBadge(rawVersion: String): String {
     val trimmed = rawVersion.trim().trimStart('v', 'V')
     return if (trimmed.isEmpty()) "v0" else "v$trimmed"
 }
+
+fun resolveSetupFocusId(
+    previousStep: TvSetupStep?,
+    currentStep: TvSetupStep,
+    hadPrimaryAction: Boolean,
+    hasPrimaryAction: Boolean,
+    previousFocusId: Int,
+    primaryId: Int,
+    editorId: Int,
+): Int {
+    if (previousStep != null && (previousStep != currentStep || (!hadPrimaryAction && hasPrimaryAction))) {
+        return if (currentStep == TvSetupStep.Test) editorId else primaryId
+    }
+    return previousFocusId
+}
