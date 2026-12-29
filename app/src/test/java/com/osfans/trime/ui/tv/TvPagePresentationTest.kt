@@ -13,6 +13,7 @@ import com.osfans.trime.ui.tv.system.ImeCapability
 import com.osfans.trime.ui.tv.system.ImeSnapshot
 import com.osfans.trime.ui.tv.system.ImeTarget
 import com.osfans.trime.ui.tv.system.RecoveryRoute
+import com.osfans.trime.ui.tv.system.SystemLaunch
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 
@@ -227,5 +228,22 @@ class TvPagePresentationTest : StringSpec({
             primaryId = primary,
             editorId = editor,
         ) shouldBe settings
+    }
+
+    "formatSystemLaunchNotice returns localized copy and accurate tone for all combinations" {
+        for (action in TvSystemAction.entries) {
+            for (result in SystemLaunch.entries) {
+                val (message, tone) = formatSystemLaunchNotice(action, result)
+                message.contains("Opened") shouldBe false
+                message.contains("Unavailable") shouldBe false
+                message.contains("Denied") shouldBe false
+                message.isNotBlank() shouldBe true
+                tone shouldBe if (result == SystemLaunch.Opened) TvTone.Accent else TvTone.Warning
+            }
+        }
+        formatSystemLaunchNotice(TvSystemAction.EnablePage, SystemLaunch.Unavailable).first
+            .contains("打开电视通用设置") shouldBe true
+        formatSystemLaunchNotice(TvSystemAction.EnablePage, SystemLaunch.Unavailable).first
+            .contains("诊断") shouldBe true
     }
 })

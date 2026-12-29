@@ -74,8 +74,6 @@ internal object TvUiPalette {
     val keycapBorder = Color.rgb(0x39, 0x43, 0x54)
 }
 
-enum class TvTone { Neutral, Accent, Success, Warning, Error }
-
 internal enum class TvButtonStyle { Primary, Secondary, Destructive }
 
 internal data class TvToneColors(

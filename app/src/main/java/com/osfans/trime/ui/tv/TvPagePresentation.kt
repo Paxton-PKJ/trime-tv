@@ -9,6 +9,11 @@ import com.osfans.trime.ui.tv.system.CapabilityStatus
 import com.osfans.trime.ui.tv.system.ImeCapability
 import com.osfans.trime.ui.tv.system.ImeSnapshot
 import com.osfans.trime.ui.tv.system.RecoveryRoute
+import com.osfans.trime.ui.tv.system.SystemLaunch
+
+enum class TvTone { Neutral, Accent, Success, Warning, Error }
+
+enum class TvSystemAction { EnablePage, Picker, SystemSettings }
 
 enum class TvStepStatus { Completed, Active, Warning, Error, Pending }
 
@@ -179,4 +184,34 @@ fun resolveSetupFocusId(
         return if (currentStep == TvSetupStep.Test) editorId else primaryId
     }
     return previousFocusId
+}
+
+fun formatSystemLaunchNotice(
+    action: TvSystemAction,
+    result: SystemLaunch,
+): Pair<String, TvTone> = when (action) {
+    TvSystemAction.EnablePage -> when (result) {
+        SystemLaunch.Opened ->
+            "已打开系统输入法启用页，请开启本输入法；返回后将按实际状态刷新。" to TvTone.Accent
+        SystemLaunch.Unavailable ->
+            "当前电视系统未提供标准输入法启用页，可点下方「打开电视通用设置」手动查找输入法管理，或查看右侧「诊断」中的 ADB 启用说明。" to TvTone.Warning
+        SystemLaunch.Denied ->
+            "系统拒绝打开输入法启用页，可尝试进入电视通用设置手动开启，或查看右侧「诊断」中的 ADB 启用说明。" to TvTone.Warning
+    }
+    TvSystemAction.Picker -> when (result) {
+        SystemLaunch.Opened ->
+            "已请求系统输入法选择器；切换完成后返回此页自动核实。" to TvTone.Accent
+        SystemLaunch.Unavailable ->
+            "当前电视系统未提供输入法选择器，可尝试在电视通用设置中切换，或查看右侧「诊断」中的 ADB 说明。" to TvTone.Warning
+        SystemLaunch.Denied ->
+            "系统拒绝打开输入法选择器，可尝试在电视通用设置中切换，或查看右侧「诊断」中的 ADB 说明。" to TvTone.Warning
+    }
+    TvSystemAction.SystemSettings -> when (result) {
+        SystemLaunch.Opened ->
+            "已打开电视通用设置，请在「通用 / 输入法」中启用本输入法；返回后将按实际状态刷新。" to TvTone.Accent
+        SystemLaunch.Unavailable ->
+            "无法打开电视通用设置，请用遥控器手动进入系统设置，或查看右侧「诊断」中的 ADB 启用说明。" to TvTone.Warning
+        SystemLaunch.Denied ->
+            "系统拒绝打开电视通用设置，请用遥控器手动进入系统设置，或查看右侧「诊断」中的 ADB 启用说明。" to TvTone.Warning
+    }
 }

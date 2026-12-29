@@ -51,6 +51,12 @@ abstract class TvPageActivity : ComponentActivity() {
     private var pendingRecovery: String? = null
     private var activeDialog: Dialog? = null
     protected var notice = ""
+    protected var noticeTone: TvTone = TvTone.Accent
+
+    protected fun setNotice(message: String, tone: TvTone = TvTone.Accent) {
+        notice = message
+        noticeTone = tone
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,15 +106,16 @@ abstract class TvPageActivity : ComponentActivity() {
         lifecycleScope.launch {
             val facts = gateway.snapshot()
             runCatching { withContext(Dispatchers.IO) { store.captureIfAbsent(facts) } }
-                .onFailure { notice = "恢复基线保存失败：${it.javaClass.simpleName}" }
+                .onFailure { setNotice("恢复基线保存失败：${it.javaClass.simpleName}", TvTone.Warning) }
             pendingRecovery?.let {
-                notice = runCatching {
+                val (msg, tone) = runCatching {
                     if (recovery.verifySelection(it, ImeCapability.Restore, CapabilitySource.AppSystemUi)) {
-                        "已核实实际默认输入法：${resolveImeLabel(it, gateway.snapshot())}"
+                        "已核实实际默认输入法：${resolveImeLabel(it, gateway.snapshot())}" to TvTone.Success
                     } else {
-                        "系统尚未切换到恢复目标；可重试或打开系统设置。"
+                        "系统尚未切换到恢复目标；可重试或打开系统设置。" to TvTone.Warning
                     }
-                }.getOrElse { "恢复能力记录保存失败；实际默认输入法：${facts.defaultId ?: "未知"}。" }
+                }.getOrElse { "恢复能力记录保存失败；实际默认输入法：${facts.defaultId ?: "未知"}。" to TvTone.Warning }
+                setNotice(msg, tone)
                 pendingRecovery = null
             }
             refresh()
@@ -142,8 +149,8 @@ abstract class TvPageActivity : ComponentActivity() {
 
     protected open fun resolveRefreshFocusId(previousFocusId: Int): Int = previousFocusId
 
-    protected fun refresh() {
-        val focused = currentFocus?.id?.takeIf { it != View.NO_ID } ?: returnFocus
+    protected fun refresh(preferredFocusId: Int? = null) {
+        val focused = preferredFocusId ?: currentFocus?.id?.takeIf { it != View.NO_ID } ?: returnFocus
         snapshot = gateway.snapshot()
         // Preserve the standard editor and its content while only system facts are unchanged.
         render(snapshot!!)
@@ -283,9 +290,8 @@ abstract class TvPageActivity : ComponentActivity() {
 
     protected fun addNoticeIfPresent() {
         if (notice.isNotEmpty()) {
-            val tone = if (notice.contains("失败") || notice.contains("尚未")) TvTone.Warning else TvTone.Accent
             body.addView(
-                tvNoticeBanner(this, notice, tone),
+                tvNoticeBanner(this, notice, noticeTone),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = tvDp(14)
                 },
@@ -313,8 +319,9 @@ abstract class TvPageActivity : ComponentActivity() {
         }
     }
 
-    protected fun launchResult(result: SystemLaunch) {
-        notice = "系统请求：$result；返回后按实际状态刷新。"
+    protected fun launchResult(action: TvSystemAction, result: SystemLaunch) {
+        val (message, tone) = formatSystemLaunchNotice(action, result)
+        setNotice(message, tone)
     }
 
     protected fun recoveryDescription(facts: ImeSnapshot) = runCatching { recovery.recoveryDescription(facts) }
@@ -345,7 +352,7 @@ abstract class TvPageActivity : ComponentActivity() {
                 defaultFocusNegative = false,
                 onConfirm = {
                     if (targets.isEmpty()) {
-                        launchResult(recovery.openEnablePage())
+                        launchResult(TvSystemAction.EnablePage, recovery.openEnablePage())
                         refresh()
                     } else {
                         showTvDialog { onPickerDismiss ->
@@ -361,7 +368,11 @@ abstract class TvPageActivity : ComponentActivity() {
                                 onSelect = { index ->
                                     val target = targets[index]
                                     pendingRecovery = target.id
-                                    launchResult(if (target.enabled) recovery.openPicker() else recovery.openEnablePage())
+                                    if (target.enabled) {
+                                        launchResult(TvSystemAction.Picker, recovery.openPicker())
+                                    } else {
+                                        launchResult(TvSystemAction.EnablePage, recovery.openEnablePage())
+                                    }
                                     refresh()
                                 },
                                 onDismiss = onPickerDismiss,
@@ -413,6 +424,7 @@ abstract class TvPageActivity : ComponentActivity() {
         const val RECOVERY = 0x4d403
         const val DIAGNOSTICS = 0x4d404
         const val TEST_EDITOR = 0x4d405
+        const val SYSTEM_SETTINGS = 0x4d407
     }
 }
 
@@ -422,6 +434,7 @@ class TvSetupActivity : TvPageActivity() {
     private var lastHadPrimary = false
     private var renderedStep = TvSetupStep.Prepare
     private var renderedHasPrimary = false
+    private var showSystemSettingsFallback = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -429,12 +442,14 @@ class TvSetupActivity : TvPageActivity() {
             runCatching { TvSetupStep.valueOf(name) }.getOrNull()
         }
         lastHadPrimary = savedInstanceState?.getBoolean(KEY_LAST_HAD_PRIMARY) ?: false
+        showSystemSettingsFallback = savedInstanceState?.getBoolean(KEY_SYSTEM_SETTINGS_FALLBACK) ?: false
         lifecycleScope.launch { RimeDaemon.tvSetup.ensureReady(SetupRequest(SetupReason.Activity)) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         lastStep?.let { outState.putString(KEY_LAST_STEP, it.name) }
         outState.putBoolean(KEY_LAST_HAD_PRIMARY, lastHadPrimary)
+        outState.putBoolean(KEY_SYSTEM_SETTINGS_FALLBACK, showSystemSettingsFallback)
         super.onSaveInstanceState(outState)
     }
 
@@ -495,7 +510,7 @@ class TvSetupActivity : TvPageActivity() {
 
         when (step) {
             TvSetupStep.Prepare -> renderPrepareStep(heroCard, state, leftInteractiveIds)
-            TvSetupStep.Enable -> renderEnableStep(heroCard, leftInteractiveIds)
+            TvSetupStep.Enable -> renderEnableStep(heroCard, facts, leftInteractiveIds)
             TvSetupStep.Select -> renderSelectStep(heroCard, facts, leftInteractiveIds)
             TvSetupStep.Test -> {
                 hasPlainEditor = true
@@ -749,7 +764,7 @@ class TvSetupActivity : TvPageActivity() {
         }
     }
 
-    private fun renderEnableStep(card: LinearLayout, focusIds: MutableList<Int>) {
+    private fun renderEnableStep(card: LinearLayout, facts: ImeSnapshot, focusIds: MutableList<Int>) {
         addHeroIntro(
             card,
             "步骤 2 / 4 · 系统启用",
@@ -769,15 +784,40 @@ class TvSetupActivity : TvPageActivity() {
                 bottomMargin = tvDp(18)
             },
         )
+        val enablePageFailed = showSystemSettingsFallback || runCatching {
+            recovery.capabilities(facts.device).any {
+                it.capability == ImeCapability.EnablePage && it.status == CapabilityStatus.Failed
+            }
+        }.getOrDefault(false)
         card.addView(
             tvActionButton(this, PRIMARY, "打开系统输入法启用页", R.drawable.ic_baseline_settings_24, TvButtonStyle.Primary) {
-                rememberFocus(PRIMARY)
-                launchResult(recovery.openEnablePage())
-                refresh()
+                val result = recovery.openEnablePage()
+                launchResult(TvSystemAction.EnablePage, result)
+                if (result != SystemLaunch.Opened) {
+                    showSystemSettingsFallback = true
+                    rememberFocus(SYSTEM_SETTINGS)
+                    refresh(preferredFocusId = SYSTEM_SETTINGS)
+                } else {
+                    rememberFocus(PRIMARY)
+                    refresh()
+                }
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
         focusIds += PRIMARY
+        if (enablePageFailed) {
+            card.addView(
+                tvActionButton(this, SYSTEM_SETTINGS, "打开电视通用设置", R.drawable.ic_baseline_settings_24, TvButtonStyle.Secondary) {
+                    rememberFocus(SYSTEM_SETTINGS)
+                    launchResult(TvSystemAction.SystemSettings, recovery.openSystemSettings())
+                    refresh()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = tvDp(10)
+                },
+            )
+            focusIds += SYSTEM_SETTINGS
+        }
     }
 
     private fun renderSelectStep(card: LinearLayout, facts: ImeSnapshot, focusIds: MutableList<Int>) {
@@ -812,7 +852,7 @@ class TvSetupActivity : TvPageActivity() {
                         positiveText = "打开选择器",
                         negativeText = "返回",
                         onConfirm = {
-                            launchResult(recovery.openPicker())
+                            launchResult(TvSystemAction.Picker, recovery.openPicker())
                             refresh()
                         },
                         onDismiss = onDismiss,
@@ -980,5 +1020,6 @@ class TvSetupActivity : TvPageActivity() {
         const val EXTRA_PAIR = "tv_pair_new_editor"
         private const val KEY_LAST_STEP = "last_step"
         private const val KEY_LAST_HAD_PRIMARY = "last_had_primary"
+        private const val KEY_SYSTEM_SETTINGS_FALLBACK = "system_settings_fallback"
     }
 }
